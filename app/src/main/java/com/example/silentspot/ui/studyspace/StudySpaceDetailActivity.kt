@@ -20,15 +20,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.firebase.firestore.ListenerRegistration
 import java.util.Locale
 
-/**
- * Administrator-only detail view for a study space and its mapped ESP32 sensor node.
- *
- * Execution Flow:
- * 1. Enforces strict Admin access gate using `SessionManager`.
- * 2. Extracts the selected `StudySpace` Parcelable from Intent extras and binds header/metadata views.
- * 3. Subscribes to `StudySpaceRepository.listenToDeviceLogs()` to show dual-MAX4466 diagnostics + terminal logs.
- * 4. Subscribes to `StudySpaceRepository.listenToNoiseHistory()` to keep the live dB meter and graph updating.
- */
 class StudySpaceDetailActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityStudySpaceDetailBinding
@@ -39,7 +30,7 @@ class StudySpaceDetailActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Admin-only access gate
+        // Admin gate
         val currentUser = SessionManager(this).getUser()
         if (currentUser == null || !currentUser.isAdmin) {
             toast("Access denied: Space details and hardware logs are restricted to Administrators.")
@@ -90,13 +81,6 @@ class StudySpaceDetailActivity : AppCompatActivity() {
             intent.getParcelableExtra(Constants.EXTRA_STUDY_SPACE)
         }
 
-    /**
-     * PURPOSE: Populates all header, progress bar, and space metadata fields on screen.
-     * INPUT: `space` (`StudySpace`) to display.
-     * PROCESS: Formats decibels, updates status pill and progress bar indicator color, and displays device ID, timestamp, and availability.
-     * OUTPUT: Updates UI views in `activity_study_space_detail.xml`.
-     * CALLS: NoiseLevelUtils helpers and StudySpace.resolvedDeviceId().
-     */
     private fun bindSpaceDetails(space: StudySpace) = with(binding) {
         val deviceId = space.resolvedDeviceId()
 
@@ -120,13 +104,7 @@ class StudySpaceDetailActivity : AppCompatActivity() {
         tvDeviceAreaInfo.text = "Device ID: $deviceId | Area: ${space.name}"
     }
 
-    /**
-     * PURPOSE: Streams hardware telemetry logs for this room's ESP32 and updates diagnostics.
-     * INPUT: `deviceId` identifying the ESP32 node.
-     * PROCESS: Subscribes to `StudySpaceRepository.listenToDeviceLogs()`, passes the newest log to `updateDualMicrophoneDiagnostics()`, and renders console lines.
-     * OUTPUT: Keeps dual-microphone diagnostics and terminal log console live.
-     * CALLS: StudySpaceRepository.listenToDeviceLogs(), updateDualMicrophoneDiagnostics(), and DeviceLog.toConsoleLine().
-     */
+    // Hardware logs & dual-mic diagnostics
     private fun startListeningToDeviceLogs(deviceId: String) {
         logsListener = StudySpaceRepository.listenToDeviceLogs(
             deviceId = deviceId,
@@ -147,13 +125,6 @@ class StudySpaceDetailActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * PURPOSE: Updates the Dual MAX4466 Microphone diagnostic card from the latest ESP32 log.
-     * INPUT: Nullable `latestLog` (`DeviceLog`).
-     * PROCESS: Displays independent dB, Vpp, and OK/DISCONNECTED status for Mic 1 and Mic 2 when dual-mic data is present, or handles legacy single-mic / offline states clearly.
-     * OUTPUT: Updates the dual-mic diagnostic labels and status colors.
-     * CALLS: ContextCompat.getColor() and NoiseLevelUtils.statusColor().
-     */
     private fun updateDualMicrophoneDiagnostics(latestLog: DeviceLog?) = with(binding) {
         if (latestLog == null) {
             tvDualMicCombineMode.text = "Waiting for telemetry"
@@ -245,6 +216,7 @@ class StudySpaceDetailActivity : AppCompatActivity() {
         else -> combineMethod ?: "Dual-Mic Active"
     }
 
+    // Noise history
     private fun startListeningToNoiseHistory(deviceId: String, space: StudySpace) {
         historyListener = StudySpaceRepository.listenToNoiseHistory(
             deviceId = deviceId,

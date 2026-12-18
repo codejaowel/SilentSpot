@@ -1,27 +1,3 @@
-/*
- * SilentSpot - ESP32 Dual-MAX4466 Ambient Noise Sensor Firmware (Fast Batch Sync)
- *
- * Hardware Wiring:
- *   - MAX4466 Mic 1: VCC -> 3.3V, GND -> GND, OUT -> GPIO 35 (ADC1_CH7)
- *   - MAX4466 Mic 2: VCC -> 3.3V, GND -> GND, OUT -> GPIO 34 (ADC1_CH6)
- *   - On-board Status LED: GPIO 2
- *
- * Acoustic Calibration & Limitations:
- *   - Each MAX4466 module has a physical onboard gain trimmer potentiometer (25x-125x)
- *     and small component tolerances, so Mic 1 and Mic 2 may not respond identically.
- *   - Calibrate both channels side by side in a quiet room (~35 dB) by tuning the onboard
- *     trimmers and adjusting MIC_1_DB_OFFSET / MIC_2_DB_OFFSET + NOISE_FLOOR_VOLTS against
- *     a reference SPL meter before field deployment.
- *   - Uncalibrated MAX4466 readings approximate relative dB SPL rather than IEC Class-1
- *     laboratory measurements because the electret capsule and 12-bit ESP32 ADC are
- *     non-linear near the noise floor and without frequency (A-weighting) filtering.
- *
- * Why Acoustic Energy Averaging?
- *   - Decibels are logarithmic. Simply adding dB values or taking a plain arithmetic mean
- *     distorts loud spikes. Converting each channel back to linear acoustic power (10^(dB/10)),
- *     averaging power, and converting back to dB yields a physically accurate spatial mean.
- */
-
 #include <WiFi.h>
 #include <WiFiMulti.h>
 #include <HTTPClient.h>
@@ -29,92 +5,156 @@
 #include <Preferences.h>
 #include <math.h>
 
-// --------------------------------------------------------------------------------------
-// Device & Firestore Configuration
-// --------------------------------------------------------------------------------------
-const char* DEVICE_ID          = "esp32_sensor_03";
-const char* SPACE_ID           = "quiet_room_302";
-const char* ROOM_NAME          = "Quiet Room 302";
+// Config
+const char* DEVICE_ID = "esp32_sensor_03";
 
-const int   MIC_1_PIN          = 35;   // ADC1_CH7 (input-only pin)
-const int   MIC_2_PIN          = 34;   // ADC1_CH6 (input-only pin)
+const int   MIC_1_PIN          = 35;
+const int   MIC_2_PIN          = 34;
 const int   STATUS_LED_PIN     = 2;
 
-const unsigned int  SAMPLE_WINDOW_MS = 30;
-const int           SAMPLE_PASSES    = 2;
-const unsigned long LOG_INTERVAL_MS  = 500;
-const double        THRESHOLD_DB     = 60.0;
+const unsigned int  SAMPLE_WINDOW_MS       = 30;
+const int           SAMPLE_PASSES          = 2;
+const unsigned long LOG_INTERVAL_MS        = 500;
+const unsigned long PAIR_CHECK_INTERVAL_MS = 3000;
 
 const char* FIREBASE_PROJECT_ID = "silentspot-e15ee";
 const char* FIREBASE_API_KEY    = "AIzaSyBddLws6B4ZPE-W7Gea8YQeh792pzjKEi8";
 
-// --------------------------------------------------------------------------------------
-// Independent Dual-Microphone Calibration & Noise Thresholds
-// --------------------------------------------------------------------------------------
+// Calibration & thresholds
 const double DB_VREF                 = 0.005;
 const double DB_MIN_LIMIT            = 28.0;
 const double DB_MAX_LIMIT            = 95.0;
 
-// Mic 1 calibration constants
 const double MIC_1_NOISE_FLOOR_VOLTS = 0.038;
 const double MIC_1_DB_OFFSET         = 24.0;
 
-// Mic 2 calibration constants (adjust independently if module gain differs)
 const double MIC_2_NOISE_FLOOR_VOLTS = 0.038;
 const double MIC_2_DB_OFFSET         = 24.0;
 
-// DC bias validity window for 12-bit ADC (MAX4466 idles near VCC/2 -> ~2048)
 const int ADC_BIAS_MIN_VALID = 350;
 const int ADC_BIAS_MAX_VALID = 3750;
 
-// Noise classification thresholds matching SilentSpot Android app Constants.kt
 const double QUIET_MAX_DB = 60.0;
 const double NOISY_MIN_DB = 70.0;
 
 WiFiMulti wifiMulti;
 Preferences preferences;
 
+String assignedSpaceId = "";
 unsigned long lastTelemetryTime = 0;
+unsigned long lastPairCheckTime = 0;
 unsigned long logCounter = 0;
 
-// --------------------------------------------------------------------------------------
-// WiFi Setup
-// --------------------------------------------------------------------------------------
-/*
- * PURPOSE: Registers known Wi-Fi access points for automatic failover connectivity.
- * INPUT: None.
- * PROCESS: Adds configured SSIDs and passwords to `wifiMulti`.
- * OUTPUT: Populates WiFiMulti network list.
- * CALLS: WiFiMulti.addAP().
- */
+// WiFi setup
 void setupWifiNetworks() {
   wifiMulti.addAP("POCO F7", "12345678");
   wifiMulti.addAP("Obtaining_IP_Address_2.4", "bacusmo02");
 }
 
-// --------------------------------------------------------------------------------------
-// Noise Classification & Decibel Conversion
-// --------------------------------------------------------------------------------------
-/*
- * PURPOSE: Classifies a decibel value using SilentSpot's 3-tier threshold system.
- * INPUT: `decibels` (double) sound level.
- * PROCESS: <= 60.0 -> QUIET, 60.1-69.9 -> MODERATE, >= 70.0 -> NOISY.
- * OUTPUT: C-string status label ("QUIET", "MODERATE", or "NOISY").
- * CALLS: QUIET_MAX_DB, NOISY_MIN_DB constants.
- */
+// Firebase pairing calls
+void announceDevicePresence(const String &spaceId, const char* deviceStatus) {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient https;
+  https.setTimeout(3000);
+
+  String url = "https://firestore.googleapis.com/v1/projects/" + String(FIREBASE_PROJECT_ID) +
+               "/databases/(default)/documents/esp32s/" + String(DEVICE_ID) +
+               "?updateMask.fieldPaths=deviceId"
+               "&updateMask.fieldPaths=spaceId"
+               "&updateMask.fieldPaths=status"
+               "&updateMask.fieldPaths=sensorType"
+               "&updateMask.fieldPaths=ipAddress"
+               "&updateMask.fieldPaths=wifiRssi"
+               "&key=" + String(FIREBASE_API_KEY);
+
+  if (!https.begin(client, url)) {
+    Serial.println("  [Error] HTTPS init failed for device presence announcement");
+    return;
+  }
+
+  https.addHeader("Content-Type", "application/json");
+  String payload = "{"
+    "\"fields\": {"
+      "\"deviceId\": {\"stringValue\": \"" + String(DEVICE_ID) + "\"},"
+      "\"spaceId\": {\"stringValue\": \"" + spaceId + "\"},"
+      "\"status\": {\"stringValue\": \"" + String(deviceStatus) + "\"},"
+      "\"sensorType\": {\"stringValue\": \"DUAL_MAX4466\"},"
+      "\"ipAddress\": {\"stringValue\": \"" + WiFi.localIP().toString() + "\"},"
+      "\"wifiRssi\": {\"integerValue\": " + String(WiFi.RSSI()) + "}"
+    "}"
+  "}";
+
+  int httpCode = https.PATCH(payload);
+  if (httpCode == 200) {
+    Serial.printf("  [Presence] %s -> %s (spaceId: '%s')\n",
+                  DEVICE_ID, deviceStatus, spaceId.length() > 0 ? spaceId.c_str() : "none");
+  } else {
+    Serial.printf("  [Error %d] Presence announce failed: %s\n",
+                  httpCode, https.errorToString(httpCode).c_str());
+  }
+  https.end();
+}
+
+String findAssignedStudySpaceId() {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient https;
+  https.setTimeout(3000);
+
+  String url = "https://firestore.googleapis.com/v1/projects/" + String(FIREBASE_PROJECT_ID) +
+               "/databases/(default)/documents:runQuery?key=" + String(FIREBASE_API_KEY);
+
+  if (!https.begin(client, url)) {
+    Serial.println("  [Error] HTTPS init failed for study space lookup");
+    return "";
+  }
+
+  https.addHeader("Content-Type", "application/json");
+  String queryJson = "{"
+    "\"structuredQuery\": {"
+      "\"from\": [{\"collectionId\": \"studySpaces\"}],"
+      "\"where\": {"
+        "\"fieldFilter\": {"
+          "\"field\": {\"fieldPath\": \"deviceId\"},"
+          "\"op\": \"EQUAL\","
+          "\"value\": {\"stringValue\": \"" + String(DEVICE_ID) + "\"}"
+        "}"
+      "},"
+      "\"limit\": 1"
+    "}"
+  "}";
+
+  int httpCode = https.POST(queryJson);
+  String matchedSpaceId = "";
+
+  if (httpCode == 200) {
+    String response = https.getString();
+    String marker = "/documents/studySpaces/";
+    int startIdx = response.indexOf(marker);
+    if (startIdx != -1) {
+      int idStart = startIdx + marker.length();
+      int idEnd = response.indexOf('"', idStart);
+      if (idEnd > idStart) {
+        matchedSpaceId = response.substring(idStart, idEnd);
+      }
+    }
+  } else {
+    Serial.printf("  [Error %d] Space lookup failed: %s\n",
+                  httpCode, https.errorToString(httpCode).c_str());
+  }
+
+  https.end();
+  return matchedSpaceId;
+}
+
+// Noise classification & dB math
 const char* classifyNoiseLevel(double decibels) {
   if (decibels >= NOISY_MIN_DB) return "NOISY";
   if (decibels > QUIET_MAX_DB) return "MODERATE";
   return "QUIET";
 }
 
-/*
- * PURPOSE: Converts a MAX4466 peak-to-peak voltage swing into an estimated dB SPL reading.
- * INPUT: `peakToPeakVolts`, `noiseFloorVolts` (idle hum cutoff), and `dbOffset` (per-mic calibration).
- * PROCESS: Maps quiet idle signals smoothly between DB_MIN_LIMIT and 34 dB, and applies 20*log10(Vpp/Vref)+offset above the noise floor.
- * OUTPUT: Clamped decibel estimate between DB_MIN_LIMIT and DB_MAX_LIMIT.
- * CALLS: log10().
- */
 double convertVoltageToDecibels(double peakToPeakVolts, double noiseFloorVolts, double dbOffset) {
   double decibels;
   if (peakToPeakVolts <= 0.005) {
@@ -130,16 +170,7 @@ double convertVoltageToDecibels(double peakToPeakVolts, double noiseFloorVolts, 
   return round(decibels * 10.0) / 10.0;
 }
 
-// --------------------------------------------------------------------------------------
-// Dual MAX4466 Sampling & Acoustic Energy Combination
-// --------------------------------------------------------------------------------------
-/*
- * PURPOSE: Samples one MAX4466 analog channel independently and checks sensor health.
- * INPUT: `adcPin`, `noiseFloorVolts`, `dbOffset`, plus output references for raw ADC bounds, DC bias, Vpp, dB, and connection status.
- * PROCESS: Reads `SAMPLE_PASSES` short windows, averages peak-to-peak voltage, checks mid-rail DC bias (detects unplugged wires), and converts Vpp to dB.
- * OUTPUT: Writes measurements and `outIsConnected` into output reference parameters.
- * CALLS: analogRead(), millis(), convertVoltageToDecibels().
- */
+// Mic sampling & dual-mic combine
 void sampleMicrophoneChannel(
   int adcPin,
   double noiseFloorVolts,
@@ -198,13 +229,6 @@ void sampleMicrophoneChannel(
   }
 }
 
-/*
- * PURPOSE: Combines readings from two MAX4466 sensors into one representative room noise level.
- * INPUT: Decibels and connection flags for Mic 1 and Mic 2, plus `outCombineMethod` reference.
- * PROCESS: When both mics are connected, averages linear acoustic energy: 10*log10((10^(dB1/10)+10^(dB2/10))/2). Falls back cleanly if one or both mics are disconnected.
- * OUTPUT: Representative ambient noise in dB and sets `outCombineMethod` ("ENERGY_AVG", "MIC1_ONLY", "MIC2_ONLY", or "NONE").
- * CALLS: pow(), log10().
- */
 double combineDualMicDecibels(
   double mic1Db,
   bool mic1Connected,
@@ -232,17 +256,9 @@ double combineDualMicDecibels(
   return DB_MIN_LIMIT;
 }
 
-// --------------------------------------------------------------------------------------
-// Firebase Firestore: Atomic Batch Commit (Live Space + Dual-Mic Hardware Log)
-// --------------------------------------------------------------------------------------
-/*
- * PURPOSE: Writes both the study space summary and detailed dual-mic hardware log in one HTTPS commit.
- * INPUT: Network stats, combined dB, overall status, individual mic readings/volts/statuses, and combine mode.
- * PROCESS: Sends a single JSON payload to Firestore `documents:commit` updating `studySpaces/{SPACE_ID}` and writing `esp32s/{DEVICE_ID}/logs/log_{N}`.
- * OUTPUT: Logs HTTP commit status to Serial Monitor.
- * CALLS: WiFiClientSecure, HTTPClient, Firestore REST `documents:commit`.
- */
-void sendTelemetryBatch(
+// Firebase telemetry upload
+bool sendTelemetryBatch(
+  const String &spaceId,
   unsigned long uptimeSec,
   int rssi,
   String ipAddress,
@@ -269,13 +285,13 @@ void sendTelemetryBatch(
 
   if (!https.begin(client, url)) {
     Serial.println("  [Error] HTTPS connection initiation failed");
-    return;
+    return true;
   }
 
   https.addHeader("Content-Type", "application/json");
 
   bool isAvailable = anyMicConnected && (combinedDb < NOISY_MIN_DB);
-  String spacePath = "projects/" + String(FIREBASE_PROJECT_ID) + "/databases/(default)/documents/studySpaces/" + String(SPACE_ID);
+  String spacePath = "projects/" + String(FIREBASE_PROJECT_ID) + "/databases/(default)/documents/studySpaces/" + spaceId;
   String logPath = "projects/" + String(FIREBASE_PROJECT_ID) + "/databases/(default)/documents/esp32s/" + String(DEVICE_ID) + "/logs/" + logDocId;
 
   String payload = "{"
@@ -291,7 +307,8 @@ void sendTelemetryBatch(
         "},"
         "\"updateMask\": {"
           "\"fieldPaths\": [\"noiseLevel\", \"status\", \"isAvailable\"]"
-        "}"
+        "},"
+        "\"currentDocument\": {\"exists\": true}"
       "},"
       "{"
         "\"update\": {"
@@ -319,19 +336,24 @@ void sendTelemetryBatch(
   "}";
 
   int httpCode = https.POST(payload);
+  bool stillPaired = true;
+
   if (httpCode == 200) {
-    Serial.printf("  [OK #%lu] Combined: %.1f dB (%s | %s) | Available: %s\n",
-                  logCounter, combinedDb, overallStatus, combineMethod, isAvailable ? "YES" : "NO");
+    Serial.printf("  [OK #%lu] Room: %s | Combined: %.1f dB (%s | %s) | Available: %s\n",
+                  logCounter, spaceId.c_str(), combinedDb, overallStatus, combineMethod, isAvailable ? "YES" : "NO");
+  } else if (httpCode == 404 || httpCode == 400) {
+    Serial.printf("  [Unpaired] Study space '%s' no longer exists (HTTP %d). Waiting for Admin...\n",
+                  spaceId.c_str(), httpCode);
+    stillPaired = false;
   } else {
     Serial.printf("  [Error %d] Firestore commit failed: %s\n", httpCode, https.errorToString(httpCode).c_str());
   }
 
   https.end();
+  return stillPaired;
 }
 
-// --------------------------------------------------------------------------------------
 // Setup
-// --------------------------------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
   delay(1000);
@@ -339,7 +361,6 @@ void setup() {
   pinMode(STATUS_LED_PIN, OUTPUT);
   digitalWrite(STATUS_LED_PIN, LOW);
 
-  // Configure two independent ADC1 analog pins (12-bit, 0-3.3V attenuation)
   analogReadResolution(12);
   pinMode(MIC_1_PIN, INPUT);
   analogSetPinAttenuation(MIC_1_PIN, ADC_11db);
@@ -350,9 +371,9 @@ void setup() {
   logCounter = preferences.getULong("counter", 0);
 
   Serial.println("\n========================================================");
-  Serial.println("  SilentSpot - ESP32 Dual-MAX4466 Noise Monitor Node");
+  Serial.println("  SilentSpot - ESP32 Dual-MAX4466 Admin-Paired Node");
   Serial.printf("  Device ID   : %s\n", DEVICE_ID);
-  Serial.printf("  Study Space : %s (%s)\n", ROOM_NAME, SPACE_ID);
+  Serial.println("  Space Link  : Dynamic (assigned by Admin in app)");
   Serial.printf("  Mic 1 Pin   : GPIO %d (3.3V VCC, GND)\n", MIC_1_PIN);
   Serial.printf("  Mic 2 Pin   : GPIO %d (3.3V VCC, GND)\n", MIC_2_PIN);
   Serial.printf("  Threshold   : Quiet <= %.0f | Moderate < %.0f | Noisy >= %.0f dB\n",
@@ -375,14 +396,13 @@ void setup() {
     digitalWrite(STATUS_LED_PIN, LOW);
     Serial.printf("\nConnected to: %s | IP: %s | RSSI: %d dBm\n\n",
                   WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    announceDevicePresence("", "UNASSIGNED");
   } else {
     Serial.println("\nWiFi connection timeout. Will retry in loop()...");
   }
 }
 
-// --------------------------------------------------------------------------------------
-// Main Loop
-// --------------------------------------------------------------------------------------
+// Main loop
 void loop() {
   if (wifiMulti.run() != WL_CONNECTED) {
     Serial.println("WiFi disconnected. Reconnecting...");
@@ -391,6 +411,23 @@ void loop() {
   }
 
   unsigned long currentMillis = millis();
+
+  // Pairing check
+  if (assignedSpaceId.length() == 0) {
+    if (currentMillis - lastPairCheckTime >= PAIR_CHECK_INTERVAL_MS) {
+      lastPairCheckTime = currentMillis;
+      String foundSpaceId = findAssignedStudySpaceId();
+      if (foundSpaceId.length() > 0) {
+        assignedSpaceId = foundSpaceId;
+        Serial.printf("\n[Paired] Assigned by Admin to studySpaces/%s\n", assignedSpaceId.c_str());
+        announceDevicePresence(assignedSpaceId, "PAIRED");
+      } else {
+        Serial.printf("Waiting for Admin to add device '%s' in SilentSpot app...\n", DEVICE_ID);
+      }
+    }
+    return;
+  }
+
   if (currentMillis - lastTelemetryTime < LOG_INTERVAL_MS) {
     return;
   }
@@ -398,7 +435,7 @@ void loop() {
 
   digitalWrite(STATUS_LED_PIN, HIGH);
 
-  // 1. Sample Mic 1 independently (GPIO 35)
+  // Mic 1
   int mic1Min = 0, mic1Max = 0, mic1Bias = 0;
   double mic1Volts = 0.0, mic1Db = 0.0;
   bool mic1Connected = false;
@@ -408,7 +445,7 @@ void loop() {
   );
   const char* mic1Status = mic1Connected ? classifyNoiseLevel(mic1Db) : "DISCONNECTED";
 
-  // 2. Sample Mic 2 independently (GPIO 34)
+  // Mic 2
   int mic2Min = 0, mic2Max = 0, mic2Bias = 0;
   double mic2Volts = 0.0, mic2Db = 0.0;
   bool mic2Connected = false;
@@ -418,14 +455,13 @@ void loop() {
   );
   const char* mic2Status = mic2Connected ? classifyNoiseLevel(mic2Db) : "DISCONNECTED";
 
-  // 3. Combine both microphones via linear acoustic energy averaging
+  // Combine & upload
   const char* combineMethod = "NONE";
   double combinedDb = combineDualMicDecibels(mic1Db, mic1Connected, mic2Db, mic2Connected, combineMethod);
   bool anyMicConnected = mic1Connected || mic2Connected;
   const char* overallStatus = anyMicConnected ? classifyNoiseLevel(combinedDb) : "OFFLINE";
   double combinedVpp = (mic1Volts > mic2Volts) ? mic1Volts : mic2Volts;
 
-  // 4. Persist log sequence counter and publish to Firestore
   logCounter++;
   preferences.putULong("counter", logCounter);
 
@@ -434,7 +470,8 @@ void loop() {
                 MIC_1_PIN, mic1Db, mic1Status, mic1Volts, mic1Bias,
                 MIC_2_PIN, mic2Db, mic2Status, mic2Volts, mic2Bias);
 
-  sendTelemetryBatch(
+  bool stillPaired = sendTelemetryBatch(
+    assignedSpaceId,
     currentMillis / 1000,
     WiFi.RSSI(),
     WiFi.localIP().toString(),
@@ -451,6 +488,12 @@ void loop() {
     combineMethod,
     anyMicConnected
   );
+
+  if (!stillPaired) {
+    assignedSpaceId = "";
+    lastPairCheckTime = currentMillis;
+    announceDevicePresence("", "UNASSIGNED");
+  }
 
   digitalWrite(STATUS_LED_PIN, LOW);
 }

@@ -6,12 +6,6 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.PropertyName
 import kotlinx.parcelize.Parcelize
 
-/**
- * Represents a monitored campus study space stored in the Firestore `studySpaces` collection.
- *
- * Implements Parcelable so it can be passed safely from DashboardActivity to
- * StudySpaceDetailActivity via Intent extras.
- */
 @Parcelize
 data class StudySpace(
     val id: String = "",
@@ -26,12 +20,5 @@ data class StudySpace(
     var isAvailable: Boolean = true
 ) : Parcelable {
 
-    /**
-     * PURPOSE: Returns a valid ESP32 hardware device ID for querying logs and noise history.
-     * INPUT: Uses this study space's `deviceId`.
-     * PROCESS: Returns `deviceId` if non-blank; otherwise falls back to `Constants.DEFAULT_DEVICE_ID`.
-     * OUTPUT: Non-empty ESP32 device identifier string.
-     * CALLS: Constants.DEFAULT_DEVICE_ID.
-     */
     fun resolvedDeviceId(): String = deviceId.trim().ifEmpty { Constants.DEFAULT_DEVICE_ID }
 }

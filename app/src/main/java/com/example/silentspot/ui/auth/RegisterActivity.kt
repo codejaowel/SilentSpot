@@ -14,15 +14,6 @@ import com.example.silentspot.utils.textOf
 import com.example.silentspot.utils.toast
 import com.example.silentspot.utils.visibleIf
 
-/**
- * Handles new student and administrator account registration.
- *
- * Execution Flow:
- * 1. Validates required name fields, email syntax, password length (>= 6), and confirmation match.
- * 2. Calls `AuthRepository.register()` to check duplicate email and create the Firestore user document.
- * 3. Accounts with "admin" in the email automatically receive the `admin` role; others receive `student`.
- * 4. Saves the session via `SessionManager` and navigates directly to `DashboardActivity`.
- */
 class RegisterActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRegisterBinding
@@ -50,13 +41,6 @@ class RegisterActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * PURPOSE: Validates registration form inputs and creates a new user account in Firestore.
-     * INPUT: Reads first/middle/last name, email, password, and confirm-password fields from ViewBinding.
-     * PROCESS: Validates all inputs, enables the loading scrim, and delegates creation to `AuthRepository.register()`.
-     * OUTPUT: Shows success toast and opens `DashboardActivity`, or displays an inline email error on failure.
-     * CALLS: AuthRepository.register(), String.isValidEmail(), setLoading(), and Activity.navigateTo().
-     */
     private fun attemptRegister() = with(binding) {
         val firstName = etRegisterFirstName.textOf()
         val middleName = etRegisterMiddleName.textOf()

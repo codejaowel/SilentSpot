@@ -28,22 +28,13 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ListenerRegistration
 
-/**
- * Main SilentSpot dashboard shared by students and administrators.
- *
- * Execution Flow:
- * 1. Loads user session via `AuthRepository` and toggles student/admin UI permissions.
- * 2. Subscribes to live study spaces from `StudySpaceRepository.listenToStudySpaces()`.
- * 3. Renders campus overview stats (active count, average dB, quietest recommended room) above the graph.
- * 4. Populates the room dropdown selector below the graph and connects a live waveform stream (`listenToNoiseHistory`).
- * 5. Allows admins to add/delete study spaces or open `StudySpaceDetailActivity` for hardware diagnostics.
- */
 class DashboardActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDashboardBinding
     private var studySpacesListener: ListenerRegistration? = null
     private var noiseHistoryListener: ListenerRegistration? = null
 
+    private var currentSpaces: List<StudySpace> = emptyList()
     private var selectedSpace: StudySpace? = null
     private var selectedSpaceId: String? = null
     private var currentSpaceNames: List<String> = emptyList()
@@ -60,7 +51,7 @@ class DashboardActivity : AppCompatActivity() {
         binding.swipeRefreshDashboard.setColorSchemeResources(R.color.colorPrimary)
         binding.swipeRefreshDashboard.setOnRefreshListener { startListeningToStudySpaces() }
 
-        // Admin Management Actions
+        // Admin actions
         binding.btnAddStudySpace.setOnClickListener { showAddStudySpaceDialog() }
         binding.btnDeleteSelectedSpace.setOnClickListener { confirmDeleteSelectedSpace() }
 
@@ -68,17 +59,8 @@ class DashboardActivity : AppCompatActivity() {
         startListeningToStudySpaces()
     }
 
-    // -------------------------------------------------------------------------
-    // User Session & Role-Based Access UI
-    // -------------------------------------------------------------------------
+    // Session & roles
 
-    /**
-     * PURPOSE: Loads the signed-in user's profile and refreshes role state from Firestore.
-     * INPUT: No parameters.
-     * PROCESS: Immediately applies cached session via `AuthRepository.currentUser()`, then refreshes asynchronously with `AuthRepository.fetchProfile()`.
-     * OUTPUT: Updates greeting header and admin control visibility.
-     * CALLS: AuthRepository.currentUser(), AuthRepository.fetchProfile(), and applyUserRoleUi().
-     */
     private fun loadUserProfile() {
         val cachedUser = AuthRepository.currentUser(this)
         applyUserRoleUi(cachedUser)
@@ -89,13 +71,6 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * PURPOSE: Configures header greeting and toggles admin-only buttons based on the user's role.
-     * INPUT: Nullable `user` object.
-     * PROCESS: Resolves display name, sets `isAdminUser`, and shows/hides Add Space, View Details, Delete Space, and Sensor ID views.
-     * OUTPUT: Mutates dashboard header and admin control visibility.
-     * CALLS: User.displayFirstName(), User.isAdmin, and View.visibleIf().
-     */
     private fun applyUserRoleUi(user: User?) {
         val firstName = user?.displayFirstName() ?: "Student"
         isAdminUser = user?.isAdmin == true
@@ -110,17 +85,8 @@ class DashboardActivity : AppCompatActivity() {
         binding.tvSelectedRoomDevice.visibleIf(isAdminUser)
     }
 
-    // -------------------------------------------------------------------------
-    // Live Study Spaces Feed & Overview Stats
-    // -------------------------------------------------------------------------
+    // Campus overview
 
-    /**
-     * PURPOSE: Starts listening to real-time updates for all Firestore `studySpaces`.
-     * INPUT: No parameters.
-     * PROCESS: Shows loading indicator, detaches any prior listener, and attaches `StudySpaceRepository.listenToStudySpaces()`.
-     * OUTPUT: Feeds live sorted space lists into `renderDashboardState()`.
-     * CALLS: StudySpaceRepository.listenToStudySpaces() and renderDashboardState().
-     */
     private fun startListeningToStudySpaces() {
         renderDashboardState(isLoading = true)
         studySpacesListener?.remove()
@@ -137,13 +103,6 @@ class DashboardActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * PURPOSE: Renders loading, empty, or active dashboard sections from the latest study space list.
-     * INPUT: `studySpaces` list and `isLoading` flag.
-     * PROCESS: Toggles loading/empty/content views, updates campus overview metrics, updates the room selector dropdown, and refreshes the active room display without disrupting an ongoing stream.
-     * OUTPUT: Updates all visible dashboard widgets.
-     * CALLS: updateCampusOverview(), updateSpaceDropdown(), selectStudySpace(), and updateSelectedSpaceSummary().
-     */
     private fun renderDashboardState(
         studySpaces: List<StudySpace> = emptyList(),
         isLoading: Boolean = false
@@ -156,15 +115,15 @@ class DashboardActivity : AppCompatActivity() {
         cardLiveGraphMonitor.visibleIf(!isLoading && studySpaces.isNotEmpty())
         if (isLoading) return@with
 
+        currentSpaces = studySpaces
         if (studySpaces.isEmpty()) {
             clearSelectedSpace()
             return@with
         }
 
-        // 1. Campus-wide Overview Stats (Placed ABOVE the graph)
         val quietestSpace = updateCampusOverview(studySpaces)
 
-        // 2. Setup Dropdown Selector for All Spaces (Placed BELOW the graph)
+        // Room dropdown & waveform
         updateSpaceDropdown(studySpaces)
 
         val existingSelection = studySpaces.find { it.id == selectedSpaceId }
@@ -233,17 +192,8 @@ class DashboardActivity : AppCompatActivity() {
         btnDeleteSelectedSpace.visibleIf(false)
     }
 
-    // -------------------------------------------------------------------------
-    // Room Selection & Live Noise Waveform Stream
-    // -------------------------------------------------------------------------
+    // Room dropdown & waveform
 
-    /**
-     * PURPOSE: Switches the live graph monitor card to display a chosen study space.
-     * INPUT: `studySpace` selected by the user or chosen as default.
-     * PROCESS: Updates selected room labels and attaches `listenToNoiseHistory()` only if the device ID changed or no listener is active (preventing ANR listener churn).
-     * OUTPUT: Updates room stats card and connects live sensor waveform updates.
-     * CALLS: updateSelectedSpaceSummary() and startListeningToNoiseHistory().
-     */
     private fun selectStudySpace(studySpace: StudySpace) {
         updateSelectedSpaceSummary(studySpace)
         startListeningToNoiseHistory(studySpace)
@@ -324,17 +274,8 @@ class DashboardActivity : AppCompatActivity() {
         )
     }
 
-    // -------------------------------------------------------------------------
-    // Admin Space Management (Add / Delete) & Logout
-    // -------------------------------------------------------------------------
+    // Admin actions & logout
 
-    /**
-     * PURPOSE: Opens the admin dialog to register a new study space and ESP32 sensor device.
-     * INPUT: No parameters (requires `isAdminUser == true`).
-     * PROCESS: Validates admin privilege, inflates `dialog_add_study_space.xml`, validates non-empty space name, and saves via `StudySpaceRepository.addStudySpace()` with default 60 dB threshold.
-     * OUTPUT: Creates the document in Firestore and selects the newly created room on success.
-     * CALLS: StudySpaceRepository.addStudySpace(), DialogAddStudySpaceBinding.
-     */
     private fun showAddStudySpaceDialog() {
         if (!isAdminUser) {
             toast("Administrator privileges required.")
@@ -349,19 +290,44 @@ class DashboardActivity : AppCompatActivity() {
             .create()
 
         dialog.setOnShowListener {
-            val createButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            createButton.setOnClickListener {
+            val assignedIds = currentSpaces
+                .map { it.deviceId.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
+            StudySpaceRepository.fetchUnassignedDeviceIds(assignedIds) { availableDevices ->
+                if (isFinishing || isDestroyed || !dialog.isShowing) return@fetchUnassignedDeviceIds
+                if (availableDevices.isNotEmpty()) {
+                    val deviceAdapter = ArrayAdapter(
+                        this,
+                        android.R.layout.simple_dropdown_item_1line,
+                        availableDevices
+                    )
+                    dialogBinding.etDeviceId.setAdapter(deviceAdapter)
+                    dialogBinding.tilDeviceId.helperText =
+                        "${availableDevices.size} unassigned ESP32(s) detected"
+                } else {
+                    dialogBinding.tilDeviceId.helperText =
+                        "No unassigned ESP32 detected yet — you can type the DEVICE_ID manually"
+                }
+            }
+
+            val addButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            addButton.setOnClickListener {
                 val spaceName = dialogBinding.etSpaceName.textOf()
                 val spaceLocation = dialogBinding.etSpaceLocation.textOf()
                 val deviceId = dialogBinding.etDeviceId.textOf()
-                    .ifEmpty { "esp32_sensor_${System.currentTimeMillis() % 1000}" }
 
-                if (spaceName.isEmpty()) {
-                    dialogBinding.tilSpaceName.error = "Space name is required"
+                dialogBinding.tilSpaceName.error =
+                    if (spaceName.isEmpty()) "Space name is required" else null
+                dialogBinding.tilDeviceId.error =
+                    if (deviceId.isEmpty()) "ESP32 Device ID is required" else null
+
+                if (spaceName.isEmpty() || deviceId.isEmpty()) {
                     return@setOnClickListener
                 }
-                dialogBinding.tilSpaceName.error = null
-                createButton.isEnabled = false
+
+                addButton.isEnabled = false
 
                 val newSpace = StudySpace(
                     name = spaceName,
@@ -378,14 +344,18 @@ class DashboardActivity : AppCompatActivity() {
                     space = newSpace,
                     onSuccess = { createdSpaceId ->
                         if (isFinishing || isDestroyed) return@addStudySpace
-                        toast("Study space '$spaceName' created successfully.")
+                        toast("Study space '$spaceName' added and paired with '$deviceId'.")
                         selectedSpaceId = createdSpaceId
                         dialog.dismiss()
                     },
                     onError = { errorMessage ->
                         if (isFinishing || isDestroyed) return@addStudySpace
-                        createButton.isEnabled = true
-                        toast("Failed to create space: $errorMessage")
+                        addButton.isEnabled = true
+                        if (errorMessage.contains("already assigned", ignoreCase = true)) {
+                            dialogBinding.tilDeviceId.error = errorMessage
+                        } else {
+                            toast("Failed to add space: $errorMessage")
+                        }
                     }
                 )
             }
@@ -394,13 +364,6 @@ class DashboardActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /**
-     * PURPOSE: Prompts the administrator to permanently delete the currently selected study space.
-     * INPUT: Uses `selectedSpace` currently displayed on the graph card.
-     * PROCESS: Verifies admin permission and non-null selection, shows confirmation dialog, and calls `StudySpaceRepository.deleteStudySpace()`.
-     * OUTPUT: Removes the document from Firestore and resets selection state.
-     * CALLS: StudySpaceRepository.deleteStudySpace().
-     */
     private fun confirmDeleteSelectedSpace() {
         if (!isAdminUser) {
             toast("Administrator privileges required.")

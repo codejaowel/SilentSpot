@@ -9,15 +9,6 @@ import com.example.silentspot.databinding.ActivitySplashBinding
 import com.example.silentspot.ui.dashboard.DashboardActivity
 import com.example.silentspot.utils.Constants
 
-/**
- * Entry-point splash screen displayed briefly when SilentSpot launches.
- *
- * Execution Flow:
- * 1. Animates logo and progress spinner on screen.
- * 2. Waits `Constants.SPLASH_DELAY_MS` (1.5 seconds).
- * 3. Checks `AuthRepository.isLoggedIn()` via `SessionManager`.
- * 4. Navigates directly to `DashboardActivity` if signed in, or `LoginActivity` otherwise.
- */
 class SplashActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySplashBinding
@@ -44,13 +35,6 @@ class SplashActivity : AppCompatActivity() {
             .setStartDelay(500)
     }
 
-    /**
-     * PURPOSE: Routes the user to the appropriate starting screen after the splash delay.
-     * INPUT: No parameters.
-     * PROCESS: Uses `binding.root.postDelayed` (auto-cancelled if view detaches), checks `AuthRepository.isLoggedIn(this)`, and falls back to `LoginActivity` if reading preferences fails.
-     * OUTPUT: Launches either `DashboardActivity` or `LoginActivity` and finishes `SplashActivity`.
-     * CALLS: AuthRepository.isLoggedIn(), DashboardActivity, and LoginActivity.
-     */
     private fun scheduleNextScreenNavigation() {
         binding.root.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed

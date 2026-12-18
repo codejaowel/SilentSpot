@@ -81,21 +81,30 @@
 
         </com.google.android.material.textfield.TextInputLayout>
 
-        <!-- Sensor Device ID -->
+        <!-- Sensor Device ID (Detected Unassigned Dropdown or Manual Entry) -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/tilDeviceId"
-            style="@style/Widget.SilentSpot.TextInputLayout"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            app:boxBackgroundColor="@color/colorSurface"
+            app:boxCornerRadiusBottomEnd="10dp"
+            app:boxCornerRadiusBottomStart="10dp"
+            app:boxCornerRadiusTopEnd="10dp"
+            app:boxCornerRadiusTopStart="10dp"
+            app:boxStrokeColor="@color/colorBorder"
+            app:endIconTint="@color/colorPrimary"
+            app:helperText="Select a detected ESP32 or type its DEVICE_ID"
+            app:hintTextColor="@color/colorPrimary"
             app:startIconDrawable="@drawable/ic_device"
             app:startIconTint="@color/colorPrimary">
 
-            <com.google.android.material.textfield.TextInputEditText
+            <com.google.android.material.textfield.MaterialAutoCompleteTextView
                 android:id="@+id/etDeviceId"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="ESP32 Device ID (e.g. esp32_sensor_04)"
+                android:hint="ESP32 Device ID (e.g. esp32_sensor_03)"
                 android:imeOptions="actionDone"
                 android:inputType="text"
                 android:maxLines="1"

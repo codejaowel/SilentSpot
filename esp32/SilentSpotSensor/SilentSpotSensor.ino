@@ -1,33 +1,10 @@
-/*
- * SilentSpot ESP32 Dual-MAX4466 Noise Sensor (Repository Standard Version)
- *
- * Writes to Firestore REST API (`documents:commit`) using the schema read by the Android app:
- *   - studySpaces/{SPACE_ID}          -> noiseLevel, status, threshold, deviceId, isAvailable, lastUpdated
- *   - esp32s/{DEVICE_ID}/logs/log_{N} -> logNumber, noiseLevel, rawVolts, status, connectedNetwork,
- *                                        wifiRssi, uptimeSeconds, ipAddress, timestamp,
- *                                        mic1Db, mic1Volts, mic1Status, mic2Db, mic2Volts, mic2Status, combineMethod
- *
- * Hardware Wiring:
- *   - MAX4466 Mic 1: VCC -> 3.3V, GND -> GND, OUT -> GPIO 35 (ADC1_CH7)
- *   - MAX4466 Mic 2: VCC -> 3.3V, GND -> GND, OUT -> GPIO 34 (ADC1_CH6)
- *
- * Acoustic Calibration & Limitations:
- *   - Two MAX4466 modules rarely share identical factory sensitivity or trimmer gain.
- *     Match both trimmers in a ~35 dB quiet room and calibrate MIC_1_DB_OFFSET and
- *     MIC_2_DB_OFFSET independently against an SPL meter before deployment.
- *   - Linear acoustic energy averaging (10*log10((10^(dB1/10)+10^(dB2/10))/2)) is used
- *     instead of plain arithmetic mean because decibels are logarithmic.
- */
-
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <time.h>
 #include <math.h>
 
-// --------------------------------------------------------------------------------------
-// WiFi, Device & Firestore Configuration
-// --------------------------------------------------------------------------------------
+// Config
 const char* WIFI_SSID     = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
@@ -35,20 +12,15 @@ const char* PROJECT_ID    = "silentspot-e15ee";
 const char* API_KEY       = "AIzaSyBddLws6B4ZPE-W7Gea8YQeh792pzjKEi8";
 
 const char* DEVICE_ID     = "esp32_sensor_01";
-const char* SPACE_ID      = "library_room_1";
-const char* SPACE_NAME    = "Library Room 1";
-const char* LOCATION      = "2nd Floor, Main Library";
-const int   THRESHOLD_DB  = 60;
 
-const int           MIC_1_PIN          = 35;
-const int           MIC_2_PIN          = 34;
-const unsigned long UPLOAD_INTERVAL_MS = 1000;
-const int           SUB_WINDOWS        = 5;
-const int           SUB_WINDOW_MS      = 40;
+const int           MIC_1_PIN              = 35;
+const int           MIC_2_PIN              = 34;
+const unsigned long UPLOAD_INTERVAL_MS     = 1000;
+const unsigned long PAIR_CHECK_INTERVAL_MS = 3000;
+const int           SUB_WINDOWS            = 5;
+const int           SUB_WINDOW_MS          = 40;
 
-// --------------------------------------------------------------------------------------
-// Independent Dual-Mic Calibration & Noise Thresholds
-// --------------------------------------------------------------------------------------
+// Calibration & thresholds
 const float V_REF_MIC_1   = 0.030f;
 const float DB_OFFSET_1   = 35.0f;
 const float V_REF_MIC_2   = 0.030f;
@@ -59,23 +31,15 @@ const float DB_MAX        = 95.0f;
 const int   ADC_BIAS_MIN_VALID = 350;
 const int   ADC_BIAS_MAX_VALID = 3750;
 
-// Classification thresholds matching Android app Constants.kt
 const float QUIET_MAX_DB  = 60.0f;
 const float NOISY_MIN_DB  = 70.0f;
 
+String assignedSpaceId = "";
 unsigned long lastUploadMillis = 0;
+unsigned long lastPairCheckMillis = 0;
 long logNumber = 0;
 
-// --------------------------------------------------------------------------------------
-// Helper Functions
-// --------------------------------------------------------------------------------------
-/*
- * PURPOSE: Generates an ISO-8601 UTC timestamp string using ESP32 NTP time.
- * INPUT: None.
- * PROCESS: Reads system UTC time and formats as `YYYY-MM-DDTHH:MM:SSZ`.
- * OUTPUT: Timestamp String for Firestore fields.
- * CALLS: time(), gmtime_r(), strftime().
- */
+// Noise classification & dB math
 String isoNow() {
   time_t now;
   time(&now);
@@ -86,26 +50,98 @@ String isoNow() {
   return String(buffer);
 }
 
-/*
- * PURPOSE: Classifies a decibel reading into QUIET, MODERATE, or NOISY.
- * INPUT: `decibels` (float) reading.
- * PROCESS: <= 60.0 -> QUIET, 60.1-69.9 -> MODERATE, >= 70.0 -> NOISY.
- * OUTPUT: C-string status label.
- * CALLS: QUIET_MAX_DB, NOISY_MIN_DB.
- */
 const char* classifyNoise(float decibels) {
   if (decibels >= NOISY_MIN_DB) return "NOISY";
   if (decibels > QUIET_MAX_DB) return "MODERATE";
   return "QUIET";
 }
 
-/*
- * PURPOSE: Samples one MAX4466 microphone channel and validates sensor connectivity.
- * INPUT: `adcPin`, `quietVoltsRef`, `quietDbRef`, and output references for raw ADC min/max, DC bias, Vpp, dB, and connection flag.
- * PROCESS: Runs `SUB_WINDOWS` sampling windows, checks DC bias mid-rail health, and computes dB SPL using log10 ratio.
- * OUTPUT: Populates all `out*` reference variables.
- * CALLS: analogRead(), millis(), log10f().
- */
+// Firebase pairing calls
+void announceDevicePresence(const String &spaceId, const char* deviceStatus) {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(3000);
+
+  String url = String("https://firestore.googleapis.com/v1/projects/") + PROJECT_ID +
+               "/databases/(default)/documents/esp32s/" + DEVICE_ID +
+               "?updateMask.fieldPaths=deviceId"
+               "&updateMask.fieldPaths=spaceId"
+               "&updateMask.fieldPaths=status"
+               "&updateMask.fieldPaths=sensorType"
+               "&updateMask.fieldPaths=ipAddress"
+               "&updateMask.fieldPaths=wifiRssi"
+               "&key=" + API_KEY;
+  if (!http.begin(client, url)) return;
+  http.addHeader("Content-Type", "application/json");
+
+  String payload = "{"
+    "\"fields\":{"
+      "\"deviceId\":{\"stringValue\":\"" + String(DEVICE_ID) + "\"},"
+      "\"spaceId\":{\"stringValue\":\"" + spaceId + "\"},"
+      "\"status\":{\"stringValue\":\"" + String(deviceStatus) + "\"},"
+      "\"sensorType\":{\"stringValue\":\"DUAL_MAX4466\"},"
+      "\"ipAddress\":{\"stringValue\":\"" + WiFi.localIP().toString() + "\"},"
+      "\"wifiRssi\":{\"integerValue\":\"" + String(WiFi.RSSI()) + "\"}"
+    "}"
+  "}";
+
+  int code = http.PATCH(payload);
+  if (code == 200) {
+    Serial.printf("[Presence] %s -> %s (spaceId: '%s')\n",
+                  DEVICE_ID, deviceStatus, spaceId.length() > 0 ? spaceId.c_str() : "none");
+  } else {
+    Serial.printf("Presence announce error %d: %s\n", code, http.getString().c_str());
+  }
+  http.end();
+}
+
+String findAssignedStudySpaceId() {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(3000);
+
+  String url = String("https://firestore.googleapis.com/v1/projects/") + PROJECT_ID +
+               "/databases/(default)/documents:runQuery?key=" + API_KEY;
+  if (!http.begin(client, url)) return "";
+  http.addHeader("Content-Type", "application/json");
+
+  String queryJson = "{"
+    "\"structuredQuery\":{"
+      "\"from\":[{\"collectionId\":\"studySpaces\"}],"
+      "\"where\":{"
+        "\"fieldFilter\":{"
+          "\"field\":{\"fieldPath\":\"deviceId\"},"
+          "\"op\":\"EQUAL\","
+          "\"value\":{\"stringValue\":\"" + String(DEVICE_ID) + "\"}"
+        "}"
+      "},"
+      "\"limit\":1"
+    "}"
+  "}";
+
+  int code = http.POST(queryJson);
+  String matchedSpaceId = "";
+  if (code == 200) {
+    String response = http.getString();
+    String marker = "/documents/studySpaces/";
+    int startIdx = response.indexOf(marker);
+    if (startIdx != -1) {
+      int idStart = startIdx + marker.length();
+      int idEnd = response.indexOf('"', idStart);
+      if (idEnd > idStart) {
+        matchedSpaceId = response.substring(idStart, idEnd);
+      }
+    }
+  } else {
+    Serial.printf("Space lookup error %d: %s\n", code, http.getString().c_str());
+  }
+  http.end();
+  return matchedSpaceId;
+}
+
+// Mic sampling & dual-mic combine
 void sampleMicrophone(
   int adcPin,
   float quietVoltsRef,
@@ -172,13 +208,6 @@ void sampleMicrophone(
   outDb = roundf(db * 10.0f) / 10.0f;
 }
 
-/*
- * PURPOSE: Combines Mic 1 and Mic 2 readings via linear acoustic energy spatial averaging.
- * INPUT: Decibels and connection flags for Mic 1 and Mic 2, plus `outMethod` reference.
- * PROCESS: Averages linear acoustic intensities (10^(dB/10)) when both mics are active; falls back to the active sensor if one fails.
- * OUTPUT: Combined dB reading and mode string ("ENERGY_AVG", "MIC1_ONLY", "MIC2_ONLY", or "NONE").
- * CALLS: powf(), log10f().
- */
 float combineMicrophones(
   float mic1Db,
   bool mic1Connected,
@@ -205,17 +234,9 @@ float combineMicrophones(
   return DB_MIN;
 }
 
-// --------------------------------------------------------------------------------------
-// Firestore Upload
-// --------------------------------------------------------------------------------------
-/*
- * PURPOSE: Commits combined study-space status and dual-microphone telemetry to Firestore.
- * INPUT: Combined measurements, individual Mic 1/2 diagnostics, and combine method.
- * PROCESS: Posts one atomic `documents:commit` batch updating `studySpaces/{SPACE_ID}` and creating `esp32s/{DEVICE_ID}/logs/log_{N}`.
- * OUTPUT: Prints commit summary to Serial Monitor.
- * CALLS: WiFiClientSecure, HTTPClient, isoNow().
- */
-void uploadDualMicTelemetry(
+// Firebase telemetry upload
+bool uploadDualMicTelemetry(
+  const String &spaceId,
   float combinedDb,
   float combinedVpp,
   const char* overallStatus,
@@ -239,10 +260,10 @@ void uploadDualMicTelemetry(
 
   String url = String("https://firestore.googleapis.com/v1/projects/") + PROJECT_ID +
                "/databases/(default)/documents:commit?key=" + API_KEY;
-  if (!http.begin(client, url)) return;
+  if (!http.begin(client, url)) return true;
   http.addHeader("Content-Type", "application/json");
 
-  String spaceDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/studySpaces/" + SPACE_ID;
+  String spaceDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/studySpaces/" + spaceId;
   String logDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/esp32s/" + DEVICE_ID + "/logs/log_" + String(logNumber);
 
   String payload = "{"
@@ -251,17 +272,14 @@ void uploadDualMicTelemetry(
         "\"update\":{"
           "\"name\":\"" + spaceDoc + "\","
           "\"fields\":{"
-            "\"name\":{\"stringValue\":\"" + String(SPACE_NAME) + "\"},"
-            "\"location\":{\"stringValue\":\"" + String(LOCATION) + "\"},"
             "\"noiseLevel\":{\"doubleValue\":" + String(combinedDb, 1) + "},"
-            "\"threshold\":{\"integerValue\":\"" + String(THRESHOLD_DB) + "\"},"
             "\"status\":{\"stringValue\":\"" + String(overallStatus) + "\"},"
-            "\"deviceId\":{\"stringValue\":\"" + String(DEVICE_ID) + "\"},"
             "\"isAvailable\":{\"booleanValue\":" + String(isAvailable ? "true" : "false") + "},"
             "\"lastUpdated\":{\"timestampValue\":\"" + timestamp + "\"}"
           "}"
         "},"
-        "\"updateMask\":{\"fieldPaths\":[\"name\",\"location\",\"noiseLevel\",\"threshold\",\"status\",\"deviceId\",\"isAvailable\",\"lastUpdated\"]}"
+        "\"updateMask\":{\"fieldPaths\":[\"noiseLevel\",\"status\",\"isAvailable\",\"lastUpdated\"]},"
+        "\"currentDocument\":{\"exists\":true}"
       "},"
       "{"
         "\"update\":{"
@@ -290,13 +308,20 @@ void uploadDualMicTelemetry(
   "}";
 
   int code = http.POST(payload);
+  bool stillPaired = true;
+
   if (code == 200) {
-    Serial.printf("[Sync #%ld] Combined: %.1f dB (%s | %s) | M1: %.1f dB (%s) | M2: %.1f dB (%s)\n",
-                  logNumber, combinedDb, overallStatus, combineMethod, mic1Db, mic1Status, mic2Db, mic2Status);
+    Serial.printf("[Sync #%ld] Room: %s | Combined: %.1f dB (%s | %s) | M1: %.1f dB (%s) | M2: %.1f dB (%s)\n",
+                  logNumber, spaceId.c_str(), combinedDb, overallStatus, combineMethod, mic1Db, mic1Status, mic2Db, mic2Status);
+  } else if (code == 404 || code == 400) {
+    Serial.printf("[Unpaired] Study space '%s' no longer exists (HTTP %d). Waiting for Admin...\n",
+                  spaceId.c_str(), code);
+    stillPaired = false;
   } else {
     Serial.printf("Firestore commit error %d: %s\n", code, http.getString().c_str());
   }
   http.end();
+  return stillPaired;
 }
 
 void connectWiFi() {
@@ -325,38 +350,67 @@ void setup() {
 
   logNumber = (long)time(nullptr);
   lastUploadMillis = millis();
+  announceDevicePresence("", "UNASSIGNED");
 }
 
 void loop() {
   connectWiFi();
 
-  if (millis() - lastUploadMillis < UPLOAD_INTERVAL_MS) {
+  unsigned long currentMillis = millis();
+
+  // Pairing check
+  if (assignedSpaceId.length() == 0) {
+    if (currentMillis - lastPairCheckMillis >= PAIR_CHECK_INTERVAL_MS) {
+      lastPairCheckMillis = currentMillis;
+      String foundSpaceId = findAssignedStudySpaceId();
+      if (foundSpaceId.length() > 0) {
+        assignedSpaceId = foundSpaceId;
+        Serial.printf("[Paired] Assigned by Admin to studySpaces/%s\n", assignedSpaceId.c_str());
+        announceDevicePresence(assignedSpaceId, "PAIRED");
+      } else {
+        Serial.printf("Waiting for Admin to add device '%s' in SilentSpot app...\n", DEVICE_ID);
+      }
+    }
     return;
   }
-  lastUploadMillis = millis();
 
+  if (currentMillis - lastUploadMillis < UPLOAD_INTERVAL_MS) {
+    return;
+  }
+  lastUploadMillis = currentMillis;
+
+  // Mic 1
   int mic1Min = 0, mic1Max = 0, mic1Bias = 0;
   float mic1Vpp = 0.0f, mic1Db = 0.0f;
   bool mic1Connected = false;
   sampleMicrophone(MIC_1_PIN, V_REF_MIC_1, DB_OFFSET_1, mic1Min, mic1Max, mic1Bias, mic1Vpp, mic1Db, mic1Connected);
   const char* mic1Status = mic1Connected ? classifyNoise(mic1Db) : "DISCONNECTED";
 
+  // Mic 2
   int mic2Min = 0, mic2Max = 0, mic2Bias = 0;
   float mic2Vpp = 0.0f, mic2Db = 0.0f;
   bool mic2Connected = false;
   sampleMicrophone(MIC_2_PIN, V_REF_MIC_2, DB_OFFSET_2, mic2Min, mic2Max, mic2Bias, mic2Vpp, mic2Db, mic2Connected);
   const char* mic2Status = mic2Connected ? classifyNoise(mic2Db) : "DISCONNECTED";
 
+  // Combine & upload
   const char* combineMethod = "NONE";
   float combinedDb = combineMicrophones(mic1Db, mic1Connected, mic2Db, mic2Connected, combineMethod);
   bool anyMicConnected = mic1Connected || mic2Connected;
   const char* overallStatus = anyMicConnected ? classifyNoise(combinedDb) : "OFFLINE";
   float combinedVpp = (mic1Vpp > mic2Vpp) ? mic1Vpp : mic2Vpp;
 
-  uploadDualMicTelemetry(
+  bool stillPaired = uploadDualMicTelemetry(
+    assignedSpaceId,
     combinedDb, combinedVpp, overallStatus,
     mic1Db, mic1Vpp, mic1Status,
     mic2Db, mic2Vpp, mic2Status,
     combineMethod, anyMicConnected
   );
+
+  if (!stillPaired) {
+    assignedSpaceId = "";
+    lastPairCheckMillis = currentMillis;
+    announceDevicePresence("", "UNASSIGNED");
+  }
 }

@@ -11,10 +11,6 @@ import com.example.silentspot.utils.SessionManager
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 
-/**
- * Handles user sign-in, registration, profile synchronization, and sign-out
- * against the Firestore `users` collection and local `SessionManager`.
- */
 object AuthRepository {
 
     private const val TAG = "AuthRepository"
@@ -25,40 +21,13 @@ object AuthRepository {
     private val usersCollection
         get() = FirebaseFirestore.getInstance().collection(Constants.COLLECTION_USERS)
 
-    /**
-     * PURPOSE: Retrieves the currently signed-in User from local session storage.
-     * INPUT: Android `context`.
-     * PROCESS: Delegates to `SessionManager(context).getUser()`.
-     * OUTPUT: Cached `User` object, or null if not logged in.
-     * CALLS: SessionManager.getUser().
-     */
     fun currentUser(context: Context): User? = SessionManager(context).getUser()
 
-    /**
-     * PURPOSE: Checks whether a user is currently authenticated on this device.
-     * INPUT: Android `context`.
-     * PROCESS: Delegates to `SessionManager(context).isLoggedIn()`.
-     * OUTPUT: True if a valid local session exists; false otherwise.
-     * CALLS: SessionManager.isLoggedIn().
-     */
     fun isLoggedIn(context: Context): Boolean = SessionManager(context).isLoggedIn()
 
-    /**
-     * PURPOSE: Signs the current user out by wiping local session data.
-     * INPUT: Android `context`.
-     * PROCESS: Clears `SessionManager` SharedPreferences.
-     * OUTPUT: Local session cleared.
-     * CALLS: SessionManager.clear().
-     */
     fun signOut(context: Context) = SessionManager(context).clear()
 
-    /**
-     * PURPOSE: Authenticates a user using email and password against Firestore `users`.
-     * INPUT: `context`, `email`, `password`, `onSuccess(User)`, and `onError(String)`.
-     * PROCESS: Starts a 12-second timeout guard, queries `users` by `email`, verifies the password hash with `PasswordUtils`, saves the session, and notifies the caller.
-     * OUTPUT: Invokes `onSuccess(user)` or `onError(message)` on the main thread.
-     * CALLS: Firestore `users` query, PasswordUtils.verify(), SessionManager.save().
-     */
+    // Sign in
     fun signIn(
         context: Context,
         email: String,
@@ -95,13 +64,7 @@ object AuthRepository {
             }
     }
 
-    /**
-     * PURPOSE: Registers a new student or administrator account in Firestore.
-     * INPUT: `context`, name fields, `email`, `password`, `role` (auto-assigns admin if email contains "admin"), `onSuccess(User)`, and `onError(String)`.
-     * PROCESS: Checks Firestore for an existing account with the same email, hashes the password via `PasswordUtils`, writes the new User document, saves the session, and triggers `onSuccess`.
-     * OUTPUT: Invokes `onSuccess(user)` or `onError(message)`.
-     * CALLS: Firestore `users` query/write, createUserDocument(), PasswordUtils.hash(), SessionManager.save().
-     */
+    // Register
     fun register(
         context: Context,
         firstName: String,
@@ -187,13 +150,7 @@ object AuthRepository {
             }
     }
 
-    /**
-     * PURPOSE: Refreshes the signed-in user's profile from Firestore, falling back to local cache offline.
-     * INPUT: `context` and `onResult(User?)` callback.
-     * PROCESS: Loads cached user from `SessionManager`, fetches latest Firestore user doc by `uid`, updates cache if available, and returns the fresh or cached User.
-     * OUTPUT: Calls `onResult` with the latest available User or null.
-     * CALLS: SessionManager and Firestore `users/{uid}`.
-     */
+    // Profile
     fun fetchProfile(context: Context, onResult: (User?) -> Unit) {
         val session = SessionManager(context)
         val cachedUser = session.getUser() ?: return onResult(null)
@@ -235,7 +192,6 @@ object AuthRepository {
         }
     }
 
-    /** Prevents duplicate callbacks when a Firestore network call exceeds `NETWORK_TIMEOUT_MS`. */
     private class RequestTimeoutGuard(onTimeout: (String) -> Unit) {
         var isFinished: Boolean = false
             private set

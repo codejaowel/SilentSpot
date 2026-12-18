@@ -13,16 +13,6 @@ import com.example.silentspot.utils.navigateTo
 import com.example.silentspot.utils.textOf
 import com.example.silentspot.utils.visibleIf
 
-/**
- * Handles user sign-in for both students and administrators.
- *
- * Execution Flow:
- * 1. User enters email and password and taps Sign In (or presses Done on keyboard).
- * 2. `attemptLogin()` validates email format and required fields.
- * 3. Calls `AuthRepository.signIn()` to query Firestore `users` and verify hash via `PasswordUtils`.
- * 4. On success, `AuthRepository` saves session in `SessionManager` and LoginActivity opens `DashboardActivity`.
- * 5. On failure, displays the error message directly below the password field.
- */
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLoginBinding
@@ -50,13 +40,6 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * PURPOSE: Validates login form inputs and initiates Firestore authentication.
-     * INPUT: Reads `etLoginEmail` and `etLoginPassword` from ViewBinding.
-     * PROCESS: Validates email syntax and non-empty fields, shows loading overlay, and calls `AuthRepository.signIn()`.
-     * OUTPUT: Navigates to `DashboardActivity` on valid credentials, or displays inline error text on failure.
-     * CALLS: AuthRepository.signIn(), String.isValidEmail(), setLoading(), and Activity.navigateTo().
-     */
     private fun attemptLogin() = with(binding) {
         val email = etLoginEmail.textOf()
         val password = etLoginPassword.textOf(trim = false)

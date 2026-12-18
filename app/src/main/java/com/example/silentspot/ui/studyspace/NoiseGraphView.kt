@@ -12,10 +12,6 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.example.silentspot.R
 
-/**
- * Custom Canvas view that plots recent ambient noise readings (dB) as a smooth area
- * waveform alongside horizontal reference grid lines and a dashed red threshold line.
- */
 class NoiseGraphView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -70,13 +66,6 @@ class NoiseGraphView @JvmOverloads constructor(
     private val linePath = Path()
     private val fillPath = Path()
 
-    /**
-     * PURPOSE: Updates the waveform points and threshold line, then requests a redraw.
-     * INPUT: `values` (oldest-to-newest dB readings) and `threshold` (dB limit for dashed warning line).
-     * PROCESS: Stores the readings/threshold on the view and calls `invalidate()`.
-     * OUTPUT: Triggers `onDraw()` on the next frame.
-     * CALLS: View.invalidate().
-     */
     fun setData(values: List<Float>, threshold: Int) {
         decibelReadings = values
         thresholdDecibels = threshold.toFloat()
@@ -110,7 +99,7 @@ class NoiseGraphView @JvmOverloads constructor(
             return chartBottom - normalized * (chartBottom - chartTop)
         }
 
-        // Grid + labels
+        // Grid & threshold
         for (gridDb in listOf(40f, 60f, 80f, 100f)) {
             val gridY = mapDbToY(gridDb)
             canvas.drawLine(chartLeft, gridY, chartRight, gridY, gridPaint)
@@ -119,6 +108,7 @@ class NoiseGraphView @JvmOverloads constructor(
         val thresholdY = mapDbToY(thresholdDecibels)
         canvas.drawLine(chartLeft, thresholdY, chartRight, thresholdY, thresholdPaint)
 
+        // Waveform
         if (decibelReadings.isEmpty()) {
             canvas.drawText("Waiting for readings...", chartLeft + 8 * density, (chartTop + chartBottom) / 2, labelPaint)
             return

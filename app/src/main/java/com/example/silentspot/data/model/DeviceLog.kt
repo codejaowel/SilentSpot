@@ -2,12 +2,6 @@ package com.example.silentspot.data.model
 
 import java.util.Locale
 
-/**
- * Represents a single hardware telemetry entry from `esp32s/{deviceId}/logs/{logId}`.
- *
- * Dual-microphone fields (`mic1*`, `mic2*`, `combineMethod`) are optional so older
- * single-microphone log documents continue to load cleanly without errors.
- */
 data class DeviceLog(
     val documentId: String = "",
     val logNumber: Long = 0L,
@@ -27,17 +21,9 @@ data class DeviceLog(
     val combineMethod: String? = null
 ) {
 
-    /** True when the log entry includes independent readings from the dual MAX4466 sensors. */
     val hasDualMicData: Boolean
         get() = mic1Db != null || mic2Db != null || mic1Status != null || mic2Status != null
 
-    /**
-     * PURPOSE: Formats this log entry as a single human-readable console line for admins.
-     * INPUT: Uses all telemetry and optional dual-mic fields on this DeviceLog.
-     * PROCESS: Builds the base telemetry string (ID, status, dB, network, RSSI, uptime, IP) and appends Mic 1 and Mic 2 readings if available.
-     * OUTPUT: Formatted single-line string for the live diagnostics console.
-     * CALLS: String.format with Locale.US for consistent decimal output.
-     */
     fun toConsoleLine(): String {
         val dbText = noiseLevel?.let { String.format(Locale.US, " | %.1f dB", it) }.orEmpty()
         val dualMicText = if (hasDualMicData) {
