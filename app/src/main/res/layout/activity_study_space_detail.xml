@@ -21,12 +21,12 @@
             app:navigationIcon="@drawable/ic_back"
             app:navigationIconTint="@color/colorTextPrimary"
             app:title="@string/title_detail"
-            app:titleTextColor="@color/colorTextPrimary"
-            app:titleTextAppearance="@style/TextAppearance.SilentSpot.ToolbarTitle" />
+            app:titleTextAppearance="@style/TextAppearance.SilentSpot.ToolbarTitle"
+            app:titleTextColor="@color/colorTextPrimary" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true"
@@ -38,6 +38,7 @@
             android:orientation="vertical"
             android:paddingBottom="32dp">
 
+            <!-- Hero Decibel Readout -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -68,9 +69,11 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
+                    android:ellipsize="end"
                     android:fontFamily="serif"
                     android:gravity="center"
                     android:letterSpacing="-0.01"
+                    android:maxLines="2"
                     android:text="Library"
                     android:textColor="@color/colorTextPrimary"
                     android:textSize="26sp" />
@@ -94,6 +97,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:text="Main Library"
                         android:textColor="@color/colorTextMuted"
                         android:textSize="13sp" />
@@ -141,6 +146,7 @@
                 android:layout_height="1dp"
                 android:background="@color/colorDivider" />
 
+            <!-- Noise Meter & History Graph -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -217,6 +223,7 @@
                 android:layout_height="8dp"
                 android:background="@color/colorCanvas" />
 
+            <!-- Space Information -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -400,6 +407,7 @@
                 android:layout_height="8dp"
                 android:background="@color/colorCanvas" />
 
+            <!-- Hardware Diagnostics & Live Device Logs -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -428,7 +436,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-medium"
-                        android:text="● 10s Live Sync"
+                        android:text="● Live Sync"
                         android:textColor="@color/colorQuiet"
                         android:textSize="12sp" />
 
@@ -444,10 +452,172 @@
                     android:textColor="@color/colorTextMuted"
                     android:textSize="12sp" />
 
+                <!-- Dual MAX4466 Microphone Diagnostics Card -->
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardDualMicDiagnostics"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
+                    app:cardBackgroundColor="@color/colorCanvas"
+                    app:cardCornerRadius="12dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="@color/colorBorder"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="sans-serif-medium"
+                                android:letterSpacing="0.04"
+                                android:text="DUAL MAX4466 MICROPHONES"
+                                android:textColor="@color/colorTextSecondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/tvDualMicCombineMode"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Waiting for telemetry"
+                                android:textColor="@color/colorTextMuted"
+                                android:textSize="11sp" />
+
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:baselineAligned="false"
+                            android:orientation="horizontal">
+
+                            <!-- Microphone 1 (GPIO 35) -->
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_bento_subtle"
+                                android:orientation="vertical"
+                                android:padding="10dp">
+
+                                <TextView
+                                    android:id="@+id/tvMic1Title"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:text="Mic 1 (GPIO 35)"
+                                    android:textColor="@color/colorTextSecondary"
+                                    android:textSize="11sp" />
+
+                                <TextView
+                                    android:id="@+id/tvMic1Reading"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:fontFamily="serif"
+                                    android:text="-- dB"
+                                    android:textColor="@color/colorTextPrimary"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvMic1Voltage"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:fontFamily="monospace"
+                                    android:text="Vpp: -- V"
+                                    android:textColor="@color/colorTextMuted"
+                                    android:textSize="10sp" />
+
+                                <TextView
+                                    android:id="@+id/tvMic1Status"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:text="Status: --"
+                                    android:textColor="@color/colorTextMuted"
+                                    android:textSize="11sp" />
+
+                            </LinearLayout>
+
+                            <!-- Microphone 2 (GPIO 34) -->
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_bento_subtle"
+                                android:orientation="vertical"
+                                android:padding="10dp">
+
+                                <TextView
+                                    android:id="@+id/tvMic2Title"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:text="Mic 2 (GPIO 34)"
+                                    android:textColor="@color/colorTextSecondary"
+                                    android:textSize="11sp" />
+
+                                <TextView
+                                    android:id="@+id/tvMic2Reading"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:fontFamily="serif"
+                                    android:text="-- dB"
+                                    android:textColor="@color/colorTextPrimary"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvMic2Voltage"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:fontFamily="monospace"
+                                    android:text="Vpp: -- V"
+                                    android:textColor="@color/colorTextMuted"
+                                    android:textSize="10sp" />
+
+                                <TextView
+                                    android:id="@+id/tvMic2Status"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:text="Status: --"
+                                    android:textColor="@color/colorTextMuted"
+                                    android:textSize="11sp" />
+
+                            </LinearLayout>
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Console Log Terminal -->
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
                     app:cardBackgroundColor="@color/colorCanvas"
                     app:cardCornerRadius="12dp"
                     app:cardElevation="0dp"
@@ -470,6 +640,6 @@
             </LinearLayout>
 
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

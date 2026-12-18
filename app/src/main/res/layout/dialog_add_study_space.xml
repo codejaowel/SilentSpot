@@ -38,13 +38,10 @@
         <!-- Space Name -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/tilSpaceName"
-            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            style="@style/Widget.SilentSpot.TextInputLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:boxStrokeColor="@color/colorPrimary"
-            app:boxStrokeWidth="1.5dp"
-            app:hintTextColor="@color/colorPrimary"
             app:startIconDrawable="@drawable/ic_study_space"
             app:startIconTint="@color/colorPrimary">
 
@@ -53,7 +50,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Space Name (e.g. Silent Lab 101)"
+                android:imeOptions="actionNext"
                 android:inputType="textCapWords"
+                android:maxLines="1"
                 android:textColor="@color/colorTextPrimary"
                 android:textSize="14sp" />
 
@@ -62,13 +61,10 @@
         <!-- Location -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/tilSpaceLocation"
-            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            style="@style/Widget.SilentSpot.TextInputLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:boxStrokeColor="@color/colorPrimary"
-            app:boxStrokeWidth="1.5dp"
-            app:hintTextColor="@color/colorPrimary"
             app:startIconDrawable="@drawable/ic_location"
             app:startIconTint="@color/colorPrimary">
 
@@ -77,7 +73,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Location (e.g. Building C, 3rd Floor)"
+                android:imeOptions="actionNext"
                 android:inputType="textCapSentences"
+                android:maxLines="1"
                 android:textColor="@color/colorTextPrimary"
                 android:textSize="14sp" />
 
@@ -86,13 +84,10 @@
         <!-- Sensor Device ID -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/tilDeviceId"
-            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            style="@style/Widget.SilentSpot.TextInputLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:boxStrokeColor="@color/colorPrimary"
-            app:boxStrokeWidth="1.5dp"
-            app:hintTextColor="@color/colorPrimary"
             app:startIconDrawable="@drawable/ic_device"
             app:startIconTint="@color/colorPrimary">
 
@@ -101,37 +96,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="ESP32 Device ID (e.g. esp32_sensor_04)"
+                android:imeOptions="actionDone"
                 android:inputType="text"
+                android:maxLines="1"
                 android:textColor="@color/colorTextPrimary"
                 android:textSize="14sp" />
 
         </com.google.android.material.textfield.TextInputLayout>
-
-        <!-- Availability Switch -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Mark space as available for students"
-                android:textColor="@color/colorTextPrimary"
-                android:textSize="13sp" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchAvailable"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                app:thumbTint="@color/colorPrimary"
-                app:trackTint="@color/colorPrimaryLight" />
-
-        </LinearLayout>
 
     </LinearLayout>
 

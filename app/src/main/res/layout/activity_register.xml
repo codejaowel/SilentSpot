@@ -53,7 +53,8 @@
                     android:fontFamily="serif"
                     android:text="Create Account"
                     android:textColor="@color/colorWhite"
-                    android:textSize="24sp" />
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
 
             </LinearLayout>
 
@@ -65,12 +66,12 @@
                 android:layout_marginTop="-24dp"
                 app:cardBackgroundColor="@color/colorSurface"
                 app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/colorBorder"
-                app:strokeWidth="1dp"
+                app:cardElevation="2dp"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/viewRegisterHeader">
+                app:layout_constraintTop_toBottomOf="@id/viewRegisterHeader"
+                app:strokeColor="@color/colorBorder"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -84,7 +85,8 @@
                         android:fontFamily="serif"
                         android:text="Your Details"
                         android:textColor="@color/colorTextPrimary"
-                        android:textSize="20sp" />
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -108,7 +110,9 @@
                             android:id="@+id/etRegisterFirstName"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
                             android:inputType="textPersonName|textCapWords"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 
@@ -128,7 +132,9 @@
                             android:id="@+id/etRegisterMiddleName"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
                             android:inputType="textPersonName|textCapWords"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 
@@ -148,7 +154,9 @@
                             android:id="@+id/etRegisterLastName"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
                             android:inputType="textPersonName|textCapWords"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 
@@ -168,7 +176,9 @@
                             android:id="@+id/etRegisterEmail"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
                             android:inputType="textEmailAddress"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 
@@ -190,7 +200,9 @@
                             android:id="@+id/etRegisterPassword"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
                             android:inputType="textPassword"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 
@@ -212,7 +224,9 @@
                             android:id="@+id/etRegisterConfirmPassword"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionDone"
                             android:inputType="textPassword"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 

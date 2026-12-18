@@ -6,8 +6,7 @@
         android:id="@+id/action_delete_space"
         android:icon="@drawable/ic_delete"
         android:title="Delete Space"
-        app:iconTint="#B93838"
+        app:iconTint="@color/colorNoisy"
         app:showAsAction="ifRoom" />
 
 </menu>
-

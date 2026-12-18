@@ -53,14 +53,15 @@
                     android:fontFamily="serif"
                     android:text="@string/app_name"
                     android:textColor="@color/colorWhite"
-                    android:textSize="28sp" />
+                    android:textSize="28sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/app_tagline"
-                    android:textColor="#F5EBE6"
+                    android:textColor="@color/colorSplashSubtitleText"
                     android:textSize="14sp" />
 
             </LinearLayout>
@@ -73,12 +74,12 @@
                 android:layout_marginTop="-28dp"
                 app:cardBackgroundColor="@color/colorSurface"
                 app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/colorBorder"
-                app:strokeWidth="1dp"
+                app:cardElevation="2dp"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/viewLoginHeader">
+                app:layout_constraintTop_toBottomOf="@id/viewLoginHeader"
+                app:strokeColor="@color/colorBorder"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -92,7 +93,8 @@
                         android:fontFamily="serif"
                         android:text="Sign In"
                         android:textColor="@color/colorTextPrimary"
-                        android:textSize="22sp" />
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -116,7 +118,9 @@
                             android:id="@+id/etLoginEmail"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
                             android:inputType="textEmailAddress"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 
@@ -138,7 +142,9 @@
                             android:id="@+id/etLoginPassword"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionDone"
                             android:inputType="textPassword"
+                            android:maxLines="1"
                             android:textColor="@color/colorTextPrimary"
                             android:textSize="15sp" />
 

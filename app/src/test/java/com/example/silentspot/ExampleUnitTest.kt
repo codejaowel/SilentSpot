@@ -1,5 +1,6 @@
 package com.example.silentspot
 
+import com.example.silentspot.data.model.DeviceLog
 import com.example.silentspot.data.model.StudySpace
 import com.example.silentspot.data.model.User
 import com.example.silentspot.utils.Constants
@@ -20,15 +21,10 @@ class ExampleUnitTest {
         val hash = PasswordUtils.hash(rawPassword)
 
         assertTrue(hash.isNotEmpty())
-        assertEquals(64, hash.length) // SHA-256 is 64 hex characters
+        assertEquals(64, hash.length)
 
-        // Correct password verifies against hash
         assertTrue(PasswordUtils.verify(rawPassword, hash))
-
-        // Incorrect password fails
         assertFalse(PasswordUtils.verify("WrongPassword", hash))
-
-        // Legacy plain-text fallback verifies
         assertTrue(PasswordUtils.verify("plainText123", "plainText123"))
     }
 
@@ -36,12 +32,13 @@ class ExampleUnitTest {
     fun testNoiseLevelClassification() {
         assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(25.0))
         assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(55.0))
-        assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(Constants.QUIET_MAX_DB))
+        assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(60.0))
 
         assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(60.1))
         assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(65.0))
-        assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(Constants.MODERATE_MAX_DB))
+        assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(69.9))
 
+        assertEquals(Constants.STATUS_NOISY, NoiseLevelUtils.classify(70.0))
         assertEquals(Constants.STATUS_NOISY, NoiseLevelUtils.classify(70.1))
         assertEquals(Constants.STATUS_NOISY, NoiseLevelUtils.classify(85.0))
     }
@@ -60,9 +57,22 @@ class ExampleUnitTest {
         assertEquals("Quiet Pod", quietest?.name)
         assertEquals(32.5, quietest?.noiseLevel ?: 0.0, 0.01)
 
-        // If no spaces are available, return null
         val unavailableOnly = listOf(StudySpace(id = "5", isAvailable = false))
         assertNull(NoiseLevelUtils.findQuietest(unavailableOnly))
+    }
+
+    @Test
+    fun testCalculateAverageNoise() {
+        assertNull(NoiseLevelUtils.calculateAverageNoise(emptyList()))
+
+        val spaces = listOf(
+            StudySpace(id = "1", noiseLevel = 40.0),
+            StudySpace(id = "2", noiseLevel = 60.0),
+            StudySpace(id = "3", noiseLevel = 80.0)
+        )
+        val average = NoiseLevelUtils.calculateAverageNoise(spaces)
+        assertNotNull(average)
+        assertEquals(60.0, average ?: 0.0, 0.01)
     }
 
     @Test
@@ -84,5 +94,35 @@ class ExampleUnitTest {
 
         val upperCaseAdmin = User(email = "admin@silentspot.edu", role = "ADMIN")
         assertTrue("Admin role check should be case-insensitive", upperCaseAdmin.isAdmin)
+    }
+
+    @Test
+    fun testDeviceLogConsoleFormatting() {
+        val legacyLog = DeviceLog(
+            documentId = "log_10",
+            status = "ONLINE",
+            noiseLevel = 42.3,
+            connectedNetwork = "CampusWiFi",
+            wifiRssi = -55,
+            uptimeSeconds = 120,
+            ipAddress = "192.168.1.50"
+        )
+        assertFalse(legacyLog.hasDualMicData)
+        assertEquals(
+            "[log_10] ONLINE | 42.3 dB | CampusWiFi (-55dBm) | Uptime: 120s | IP: 192.168.1.50",
+            legacyLog.toConsoleLine()
+        )
+
+        val dualMicLog = legacyLog.copy(
+            documentId = "log_11",
+            mic1Db = 41.0,
+            mic1Status = "QUIET",
+            mic2Db = 43.4,
+            mic2Status = "QUIET",
+            combineMethod = "ENERGY_AVG"
+        )
+        assertTrue(dualMicLog.hasDualMicData)
+        assertTrue(dualMicLog.toConsoleLine().contains("M1:41.0dB(QUIET)"))
+        assertTrue(dualMicLog.toConsoleLine().contains("M2:43.4dB(QUIET)"))
     }
 }

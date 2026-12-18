@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Anthropic Claude Signature Palette (Terracotta Warm Amber & Ivory Cream) -->
+    <!-- Primary Brand Palette (Warm Terracotta & Ivory Cream) -->
     <color name="colorPrimary">#D97757</color>
     <color name="colorPrimaryDark">#C15C3D</color>
     <color name="colorPrimaryLight">#FBF7F1</color>
@@ -9,7 +9,7 @@
     <color name="colorAccent">#D97757</color>
     <color name="colorAccentLight">#F8EFE6</color>
 
-    <!-- Environmental Status Colors (Sage Emerald, Warm Ochre, Rust Crimson) -->
+    <!-- Environmental Noise Status Colors (Quiet, Moderate, Noisy) -->
     <color name="colorQuiet">#2D6A4F</color>
     <color name="colorQuietLight">#E8F5E9</color>
     <color name="colorQuietBorder">#A5D6A7</color>
@@ -22,14 +22,12 @@
     <color name="colorNoisyLight">#FFEBEE</color>
     <color name="colorNoisyBorder">#FFCDD2</color>
 
-    <!-- Claude Warm Canvas & Surface System -->
+    <!-- Background & Surface System -->
     <color name="colorCanvas">#FAFAF7</color>
     <color name="colorSurface">#FFFFFF</color>
     <color name="colorOverlay">#F3EBE1</color>
-    <color name="colorBentoCardBg">#FFFFFF</color>
-    <color name="colorBentoSubtle">#F8F4EE</color>
 
-    <!-- Warm Editorial Typography -->
+    <!-- Typography -->
     <color name="colorTextPrimary">#1D1C1A</color>
     <color name="colorTextSecondary">#6B6661</color>
     <color name="colorTextMuted">#9C958D</color>
@@ -38,22 +36,18 @@
 
     <!-- Borders & Dividers -->
     <color name="colorBorder">#E8E2D9</color>
-    <color name="colorBorderStrong">#D6CEC4</color>
+    <color name="colorDivider">#E8E2D9</color>
 
-    <!-- Warm Claude Card Gradients -->
-    <color name="colorGradientStart">#D97757</color>
-    <color name="colorGradientEnd">#C15C3D</color>
-
+    <!-- Gradients & System Overlays -->
     <color name="colorRecommendGradientStart">#2C2A29</color>
     <color name="colorRecommendGradientEnd">#1D1C1A</color>
+    <color name="colorRecommendSubtitleText">#E8E2D9</color>
 
     <color name="colorSplashStart">#1D1C1A</color>
-    <color name="colorSplashEnd">#D97757</color>
+    <color name="colorSplashSubtitleText">#F5EBE6</color>
+    <color name="colorAdminBadgeBg">#FBE9E7</color>
 
-    <color name="colorRipple">#1AD97757</color>
     <color name="colorScrim">#601D1C1A</color>
-    <color name="colorDivider">#E8E2D9</color>
     <color name="colorWhite">#FFFFFF</color>
-    <color name="colorBlack">#000000</color>
 
 </resources>

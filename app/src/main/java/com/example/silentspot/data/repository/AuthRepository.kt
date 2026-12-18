@@ -11,20 +11,54 @@ import com.example.silentspot.utils.SessionManager
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 
+/**
+ * Handles user sign-in, registration, profile synchronization, and sign-out
+ * against the Firestore `users` collection and local `SessionManager`.
+ */
 object AuthRepository {
 
     private const val TAG = "AuthRepository"
-    private const val NETWORK_TIMEOUT_MS = 12_000L
+    private const val TIMEOUT_MESSAGE =
+        "Connection timed out. Please check your internet connection and try again."
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val usersCollection
+        get() = FirebaseFirestore.getInstance().collection(Constants.COLLECTION_USERS)
 
-    private val users get() = FirebaseFirestore.getInstance().collection(Constants.COLLECTION_USERS)
-
+    /**
+     * PURPOSE: Retrieves the currently signed-in User from local session storage.
+     * INPUT: Android `context`.
+     * PROCESS: Delegates to `SessionManager(context).getUser()`.
+     * OUTPUT: Cached `User` object, or null if not logged in.
+     * CALLS: SessionManager.getUser().
+     */
     fun currentUser(context: Context): User? = SessionManager(context).getUser()
 
+    /**
+     * PURPOSE: Checks whether a user is currently authenticated on this device.
+     * INPUT: Android `context`.
+     * PROCESS: Delegates to `SessionManager(context).isLoggedIn()`.
+     * OUTPUT: True if a valid local session exists; false otherwise.
+     * CALLS: SessionManager.isLoggedIn().
+     */
     fun isLoggedIn(context: Context): Boolean = SessionManager(context).isLoggedIn()
 
+    /**
+     * PURPOSE: Signs the current user out by wiping local session data.
+     * INPUT: Android `context`.
+     * PROCESS: Clears `SessionManager` SharedPreferences.
+     * OUTPUT: Local session cleared.
+     * CALLS: SessionManager.clear().
+     */
     fun signOut(context: Context) = SessionManager(context).clear()
 
+    /**
+     * PURPOSE: Authenticates a user using email and password against Firestore `users`.
+     * INPUT: `context`, `email`, `password`, `onSuccess(User)`, and `onError(String)`.
+     * PROCESS: Starts a 12-second timeout guard, queries `users` by `email`, verifies the password hash with `PasswordUtils`, saves the session, and notifies the caller.
+     * OUTPUT: Invokes `onSuccess(user)` or `onError(message)` on the main thread.
+     * CALLS: Firestore `users` query, PasswordUtils.verify(), SessionManager.save().
+     */
     fun signIn(
         context: Context,
         email: String,
@@ -32,40 +66,42 @@ object AuthRepository {
         onSuccess: (User) -> Unit,
         onError: (String) -> Unit
     ) {
-        var completed = false
-        val timeoutRunnable = Runnable {
-            if (!completed) {
-                completed = true
-                onError("Connection timed out. Please check your internet connection and try again.")
-            }
-        }
-        mainHandler.postDelayed(timeoutRunnable, NETWORK_TIMEOUT_MS)
+        val guard = RequestTimeoutGuard(onError)
+        val normalizedEmail = email.trim()
 
-        users.whereEqualTo("email", email).get()
-            .addOnSuccessListener { result ->
-                if (completed) return@addOnSuccessListener
-                completed = true
-                mainHandler.removeCallbacks(timeoutRunnable)
+        usersCollection.whereEqualTo(Constants.FIELD_EMAIL, normalizedEmail).get()
+            .addOnSuccessListener { querySnapshot ->
+                if (!guard.tryFinish()) return@addOnSuccessListener
 
-                val user = result.documents
-                    .firstOrNull { PasswordUtils.verify(password, it.getString("password").orEmpty()) }
-                    ?.let { it.toObject(User::class.java)?.copy(uid = it.id) }
+                val matchedUser = querySnapshot.documents
+                    .firstOrNull { document ->
+                        val storedPassword = document.getString(Constants.FIELD_PASSWORD).orEmpty()
+                        PasswordUtils.verify(password, storedPassword)
+                    }
+                    ?.let { document ->
+                        document.toObject(User::class.java)?.copy(uid = document.id)
+                    }
 
-                if (user == null) {
+                if (matchedUser == null) {
                     onError("Invalid email or password. Please try again.")
                 } else {
-                    SessionManager(context).save(user)
-                    onSuccess(user)
+                    SessionManager(context).save(matchedUser)
+                    onSuccess(matchedUser)
                 }
             }
-            .addOnFailureListener {
-                if (completed) return@addOnFailureListener
-                completed = true
-                mainHandler.removeCallbacks(timeoutRunnable)
-                onError(errorMessage(it))
+            .addOnFailureListener { exception ->
+                if (!guard.tryFinish()) return@addOnFailureListener
+                onError(formatErrorMessage(exception))
             }
     }
 
+    /**
+     * PURPOSE: Registers a new student or administrator account in Firestore.
+     * INPUT: `context`, name fields, `email`, `password`, `role` (auto-assigns admin if email contains "admin"), `onSuccess(User)`, and `onError(String)`.
+     * PROCESS: Checks Firestore for an existing account with the same email, hashes the password via `PasswordUtils`, writes the new User document, saves the session, and triggers `onSuccess`.
+     * OUTPUT: Invokes `onSuccess(user)` or `onError(message)`.
+     * CALLS: Firestore `users` query/write, createUserDocument(), PasswordUtils.hash(), SessionManager.save().
+     */
     fun register(
         context: Context,
         firstName: String,
@@ -73,90 +109,153 @@ object AuthRepository {
         lastName: String,
         email: String,
         password: String,
-        role: String = if (email.contains("admin", ignoreCase = true)) Constants.ROLE_ADMIN else Constants.ROLE_STUDENT,
+        role: String = defaultRoleForEmail(email),
         onSuccess: (User) -> Unit,
         onError: (String) -> Unit
     ) {
-        var completed = false
-        val timeoutRunnable = Runnable {
-            if (!completed) {
-                completed = true
-                onError("Connection timed out. Please check your internet connection and try again.")
-            }
-        }
-        mainHandler.postDelayed(timeoutRunnable, NETWORK_TIMEOUT_MS)
+        val guard = RequestTimeoutGuard(onError)
+        val normalizedEmail = email.trim()
 
-        users.whereEqualTo("email", email).get()
-            .addOnSuccessListener { existing ->
-                if (completed) return@addOnSuccessListener
+        usersCollection.whereEqualTo(Constants.FIELD_EMAIL, normalizedEmail).get()
+            .addOnSuccessListener { existingUsers ->
+                if (guard.isFinished) return@addOnSuccessListener
 
-                if (!existing.isEmpty) {
-                    completed = true
-                    mainHandler.removeCallbacks(timeoutRunnable)
-                    onError("This email address is already registered.")
+                if (!existingUsers.isEmpty) {
+                    if (guard.tryFinish()) {
+                        onError("This email address is already registered.")
+                    }
                     return@addOnSuccessListener
                 }
 
-                val doc = users.document()
-                val user = User(
-                    uid = doc.id,
-                    firstName = firstName,
-                    middleName = middleName,
-                    lastName = lastName,
-                    fullName = listOf(firstName, middleName, lastName).filter { it.isNotBlank() }.joinToString(" "),
-                    email = email,
-                    password = PasswordUtils.hash(password),
+                createUserDocument(
+                    context = context,
+                    guard = guard,
+                    firstName = firstName.trim(),
+                    middleName = middleName.trim(),
+                    lastName = lastName.trim(),
+                    email = normalizedEmail,
+                    password = password,
                     role = role,
-                    createdAt = Timestamp.now()
+                    onSuccess = onSuccess,
+                    onError = onError
                 )
-
-                doc.set(user)
-                    .addOnSuccessListener {
-                        if (completed) return@addOnSuccessListener
-                        completed = true
-                        mainHandler.removeCallbacks(timeoutRunnable)
-                        SessionManager(context).save(user)
-                        onSuccess(user)
-                    }
-                    .addOnFailureListener {
-                        if (completed) return@addOnFailureListener
-                        completed = true
-                        mainHandler.removeCallbacks(timeoutRunnable)
-                        onError(errorMessage(it))
-                    }
             }
-            .addOnFailureListener {
-                if (completed) return@addOnFailureListener
-                completed = true
-                mainHandler.removeCallbacks(timeoutRunnable)
-                onError(errorMessage(it))
+            .addOnFailureListener { exception ->
+                if (!guard.tryFinish()) return@addOnFailureListener
+                onError(formatErrorMessage(exception))
             }
     }
 
+    private fun createUserDocument(
+        context: Context,
+        guard: RequestTimeoutGuard,
+        firstName: String,
+        middleName: String,
+        lastName: String,
+        email: String,
+        password: String,
+        role: String,
+        onSuccess: (User) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val documentRef = usersCollection.document()
+        val combinedFullName = listOf(firstName, middleName, lastName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+
+        val newUser = User(
+            uid = documentRef.id,
+            firstName = firstName,
+            middleName = middleName,
+            lastName = lastName,
+            fullName = combinedFullName,
+            email = email,
+            password = PasswordUtils.hash(password),
+            role = role,
+            createdAt = Timestamp.now()
+        )
+
+        documentRef.set(newUser)
+            .addOnSuccessListener {
+                if (!guard.tryFinish()) return@addOnSuccessListener
+                SessionManager(context).save(newUser)
+                onSuccess(newUser)
+            }
+            .addOnFailureListener { exception ->
+                if (!guard.tryFinish()) return@addOnFailureListener
+                onError(formatErrorMessage(exception))
+            }
+    }
+
+    /**
+     * PURPOSE: Refreshes the signed-in user's profile from Firestore, falling back to local cache offline.
+     * INPUT: `context` and `onResult(User?)` callback.
+     * PROCESS: Loads cached user from `SessionManager`, fetches latest Firestore user doc by `uid`, updates cache if available, and returns the fresh or cached User.
+     * OUTPUT: Calls `onResult` with the latest available User or null.
+     * CALLS: SessionManager and Firestore `users/{uid}`.
+     */
     fun fetchProfile(context: Context, onResult: (User?) -> Unit) {
         val session = SessionManager(context)
-        val cached = session.getUser() ?: return onResult(null)
+        val cachedUser = session.getUser() ?: return onResult(null)
 
-        users.document(cached.uid).get()
-            .addOnSuccessListener { doc ->
-                val fresh = doc.toObject(User::class.java)?.copy(uid = doc.id)
-                fresh?.let(session::save)
-                onResult(fresh ?: cached)
+        usersCollection.document(cachedUser.uid).get()
+            .addOnSuccessListener { document ->
+                val freshUser = document.toObject(User::class.java)?.copy(uid = document.id)
+                if (freshUser != null) {
+                    session.save(freshUser)
+                    onResult(freshUser)
+                } else {
+                    onResult(cachedUser)
+                }
             }
-            .addOnFailureListener { onResult(cached) }
+            .addOnFailureListener { exception ->
+                Log.w(TAG, "Profile refresh failed; using cached session", exception)
+                onResult(cachedUser)
+            }
     }
 
-    private fun errorMessage(e: Exception): String {
-        Log.e(TAG, "Firestore error", e)
-        val msg = e.message.orEmpty()
+    private fun defaultRoleForEmail(email: String): String =
+        if (email.contains(Constants.ROLE_ADMIN, ignoreCase = true)) {
+            Constants.ROLE_ADMIN
+        } else {
+            Constants.ROLE_STUDENT
+        }
+
+    private fun formatErrorMessage(exception: Exception): String {
+        Log.e(TAG, "Firestore authentication error", exception)
+        val rawMessage = exception.message.orEmpty()
         return when {
-            msg.contains("PERMISSION_DENIED", true) ->
+            rawMessage.contains("PERMISSION_DENIED", ignoreCase = true) ->
                 "Firestore Permission Denied: Please update Security Rules in Firebase Console."
-            msg.contains("UNAVAILABLE", true) ->
+            rawMessage.contains("UNAVAILABLE", ignoreCase = true) ->
                 "Firestore Unavailable: Please check your internet connection."
-            msg.contains("NOT_FOUND", true) ->
-                "Firestore Database not found: Please create the database in Firebase Console."
-            else -> e.localizedMessage ?: "Database connection error."
+            rawMessage.contains("NOT_FOUND", ignoreCase = true) ->
+                "Firestore Database not found: Please verify Firebase project setup."
+            else -> exception.localizedMessage ?: "Database connection error."
+        }
+    }
+
+    /** Prevents duplicate callbacks when a Firestore network call exceeds `NETWORK_TIMEOUT_MS`. */
+    private class RequestTimeoutGuard(onTimeout: (String) -> Unit) {
+        var isFinished: Boolean = false
+            private set
+
+        private val timeoutRunnable = Runnable {
+            if (!isFinished) {
+                isFinished = true
+                onTimeout(TIMEOUT_MESSAGE)
+            }
+        }
+
+        init {
+            mainHandler.postDelayed(timeoutRunnable, Constants.NETWORK_TIMEOUT_MS)
+        }
+
+        fun tryFinish(): Boolean {
+            if (isFinished) return false
+            isFinished = true
+            mainHandler.removeCallbacks(timeoutRunnable)
+            return true
         }
     }
 }

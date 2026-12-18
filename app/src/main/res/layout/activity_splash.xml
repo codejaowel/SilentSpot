@@ -33,11 +33,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:fontFamily="sans-serif-medium"
+            android:fontFamily="serif"
             android:letterSpacing="-0.02"
             android:text="@string/app_name"
-            android:textColor="#FFFFFF"
-            android:textSize="34sp" />
+            android:textColor="@color/colorWhite"
+            android:textSize="34sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvSplashTagline"
@@ -46,7 +47,7 @@
             android:layout_marginTop="8dp"
             android:fontFamily="sans-serif"
             android:text="@string/app_tagline"
-            android:textColor="#AACCF0"
+            android:textColor="@color/colorSplashSubtitleText"
             android:textSize="14sp" />
 
     </LinearLayout>
@@ -58,7 +59,7 @@
         android:layout_marginBottom="64dp"
         android:alpha="0"
         android:indeterminate="true"
-        app:indicatorColor="#FFFFFF"
+        app:indicatorColor="@color/colorWhite"
         app:indicatorSize="36dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

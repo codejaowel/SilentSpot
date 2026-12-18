@@ -12,77 +12,146 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.example.silentspot.R
 
+/**
+ * Custom Canvas view that plots recent ambient noise readings (dB) as a smooth area
+ * waveform alongside horizontal reference grid lines and a dashed red threshold line.
+ */
 class NoiseGraphView @JvmOverloads constructor(
-    context: Context, attrs: AttributeSet? = null
+    context: Context,
+    attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    private var points: List<Float> = emptyList()
-    private var threshold = 60f
-    private val minDb = 30f
-    private val maxDb = 100f
+    private var decibelReadings: List<Float> = emptyList()
+    private var thresholdDecibels: Float = 60f
+    private val minGraphDb = 30f
+    private val maxGraphDb = 100f
 
     private val density = resources.displayMetrics.density
-    private val lineColor = ContextCompat.getColor(context, R.color.colorPrimary)
+    private val chartLeft = 32 * density
+    private val chartTop = 10 * density
+    private val chartRightPadding = 8 * density
+    private val chartBottomPadding = 10 * density
+    private val primaryColor = ContextCompat.getColor(context, R.color.colorPrimary)
 
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = lineColor; style = Paint.Style.STROKE; strokeWidth = 2.5f * density
-        strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+        color = primaryColor
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
     }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = primaryColor
+        style = Paint.Style.FILL
+    }
+
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.colorDivider); strokeWidth = density
+        color = ContextCompat.getColor(context, R.color.colorDivider)
+        strokeWidth = density
     }
+
     private val thresholdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.colorNoisy); strokeWidth = 1.5f * density
-        style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(8 * density, 6 * density), 0f)
+        color = ContextCompat.getColor(context, R.color.colorNoisy)
+        strokeWidth = 1.5f * density
+        style = Paint.Style.STROKE
+        pathEffect = DashPathEffect(floatArrayOf(8 * density, 6 * density), 0f)
     }
+
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.colorTextMuted); textSize = 10 * density
+        color = ContextCompat.getColor(context, R.color.colorTextMuted)
+        textSize = 10 * density
     }
+
     private val linePath = Path()
     private val fillPath = Path()
 
+    /**
+     * PURPOSE: Updates the waveform points and threshold line, then requests a redraw.
+     * INPUT: `values` (oldest-to-newest dB readings) and `threshold` (dB limit for dashed warning line).
+     * PROCESS: Stores the readings/threshold on the view and calls `invalidate()`.
+     * OUTPUT: Triggers `onDraw()` on the next frame.
+     * CALLS: View.invalidate().
+     */
     fun setData(values: List<Float>, threshold: Int) {
-        points = values
-        this.threshold = threshold.toFloat()
+        decibelReadings = values
+        thresholdDecibels = threshold.toFloat()
         invalidate()
     }
 
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        val chartBottom = height - chartBottomPadding
+        val gradientTopColor = (primaryColor and 0x00FFFFFF) or 0x55000000
+        val gradientBottomColor = primaryColor and 0x00FFFFFF
+        fillPaint.shader = LinearGradient(
+            0f,
+            chartTop,
+            0f,
+            chartBottom,
+            gradientTopColor,
+            gradientBottomColor,
+            Shader.TileMode.CLAMP
+        )
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val left = 28 * density
-        val top = 8 * density
-        val right = width - 4 * density
-        val bottom = height - 8 * density
-        fun y(db: Float) = bottom - (db.coerceIn(minDb, maxDb) - minDb) / (maxDb - minDb) * (bottom - top)
+        val chartRight = width - chartRightPadding
+        val chartBottom = height - chartBottomPadding
+        if (chartRight <= chartLeft || chartBottom <= chartTop) return
+
+        fun mapDbToY(decibels: Float): Float {
+            val clamped = decibels.coerceIn(minGraphDb, maxGraphDb)
+            val normalized = (clamped - minGraphDb) / (maxGraphDb - minGraphDb)
+            return chartBottom - normalized * (chartBottom - chartTop)
+        }
 
         // Grid + labels
-        for (db in listOf(40f, 60f, 80f, 100f)) {
-            canvas.drawLine(left, y(db), right, y(db), gridPaint)
-            canvas.drawText(db.toInt().toString(), 0f, y(db) + 4 * density, labelPaint)
+        for (gridDb in listOf(40f, 60f, 80f, 100f)) {
+            val gridY = mapDbToY(gridDb)
+            canvas.drawLine(chartLeft, gridY, chartRight, gridY, gridPaint)
+            canvas.drawText(gridDb.toInt().toString(), 0f, gridY + 4 * density, labelPaint)
         }
-        canvas.drawLine(left, y(threshold), right, y(threshold), thresholdPaint)
+        val thresholdY = mapDbToY(thresholdDecibels)
+        canvas.drawLine(chartLeft, thresholdY, chartRight, thresholdY, thresholdPaint)
 
-        if (points.size < 2) {
-            canvas.drawText("Waiting for readings...", left + 8 * density, (top + bottom) / 2, labelPaint)
+        if (decibelReadings.isEmpty()) {
+            canvas.drawText("Waiting for readings...", chartLeft + 8 * density, (chartTop + chartBottom) / 2, labelPaint)
             return
         }
 
-        val step = (right - left) / (points.size - 1)
-        linePath.reset()
-        points.forEachIndexed { i, v ->
-            val x = left + i * step
-            if (i == 0) linePath.moveTo(x, y(v)) else linePath.lineTo(x, y(v))
+        if (decibelReadings.size == 1) {
+            val singleY = mapDbToY(decibelReadings.first())
+            canvas.drawCircle(chartLeft + 8 * density, singleY, 4 * density, dotPaint)
+            canvas.drawText("Collecting more readings...", chartLeft + 20 * density, (chartTop + chartBottom) / 2, labelPaint)
+            return
         }
+
+        val stepWidth = (chartRight - chartLeft) / (decibelReadings.size - 1)
+        linePath.reset()
+        var lastX = chartLeft
+        var lastY = chartBottom
+
+        decibelReadings.forEachIndexed { index, readingDb ->
+            val pointX = chartLeft + index * stepWidth
+            val pointY = mapDbToY(readingDb)
+            if (index == 0) linePath.moveTo(pointX, pointY) else linePath.lineTo(pointX, pointY)
+            lastX = pointX
+            lastY = pointY
+        }
+
         fillPath.reset()
         fillPath.set(linePath)
-        fillPath.lineTo(right, bottom)
-        fillPath.lineTo(left, bottom)
+        fillPath.lineTo(chartRight, chartBottom)
+        fillPath.lineTo(chartLeft, chartBottom)
         fillPath.close()
-
-        fillPaint.shader = LinearGradient(0f, top, 0f, bottom,
-            (lineColor and 0x00FFFFFF) or 0x55000000, lineColor and 0x00FFFFFF, Shader.TileMode.CLAMP)
 
         canvas.drawPath(fillPath, fillPaint)
         canvas.drawPath(linePath, linePaint)
+        canvas.drawCircle(lastX, lastY, 4 * density, dotPaint)
     }
 }
