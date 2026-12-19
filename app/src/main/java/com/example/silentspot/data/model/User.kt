@@ -1,6 +1,6 @@
 package com.example.silentspot.data.model
 
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 import com.google.firebase.Timestamp
 
 data class User(
@@ -11,13 +11,13 @@ data class User(
     val fullName: String = "",
     val email: String = "",
     val password: String = "",
-    val role: String = Constants.ROLE_STUDENT,
+    val role: String = AppConstants.ROLE_STUDENT,
     val createdAt: Timestamp? = null
 ) {
     val isAdmin: Boolean
-        get() = role.equals(Constants.ROLE_ADMIN, ignoreCase = true)
+        get() = role.equals(AppConstants.ROLE_ADMIN, ignoreCase = true)
 
-    fun displayFirstName(): String {
+    fun getDisplayFirstName(): String {
         val fromFirstName = firstName.trim()
         if (fromFirstName.isNotEmpty()) return fromFirstName
 

@@ -11,7 +11,8 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 const char* PROJECT_ID    = "silentspot-e15ee";
 const char* API_KEY       = "AIzaSyBddLws6B4ZPE-W7Gea8YQeh792pzjKEi8";
 
-const char* DEVICE_ID     = "esp32_sensor_01";
+const char* DEVICE_1_ID   = "esp32_sensor_01";
+const char* DEVICE_2_ID   = "esp32_sensor_02";
 
 const int           MIC_1_PIN              = 35;
 const int           MIC_2_PIN              = 34;
@@ -20,7 +21,7 @@ const unsigned long PAIR_CHECK_INTERVAL_MS = 3000;
 const int           SUB_WINDOWS            = 5;
 const int           SUB_WINDOW_MS          = 40;
 
-// Calibration & thresholds
+// Calibration
 const float V_REF_MIC_1   = 0.030f;
 const float DB_OFFSET_1   = 35.0f;
 const float V_REF_MIC_2   = 0.030f;
@@ -34,13 +35,14 @@ const int   ADC_BIAS_MAX_VALID = 3750;
 const float QUIET_MAX_DB  = 60.0f;
 const float NOISY_MIN_DB  = 70.0f;
 
-String assignedSpaceId = "";
+String assignedSpaceId1 = "";
+String assignedSpaceId2 = "";
 unsigned long lastUploadMillis = 0;
 unsigned long lastPairCheckMillis = 0;
 long logNumber = 0;
 
-// Noise classification & dB math
-String isoNow() {
+// Noise math
+String getUtcTimestampString() {
   time_t now;
   time(&now);
   struct tm timeInfo;
@@ -50,25 +52,26 @@ String isoNow() {
   return String(buffer);
 }
 
-const char* classifyNoise(float decibels) {
+const char* getNoiseStatusFromDb(float decibels) {
   if (decibels >= NOISY_MIN_DB) return "NOISY";
   if (decibels > QUIET_MAX_DB) return "MODERATE";
   return "QUIET";
 }
 
 // Firebase pairing calls
-void announceDevicePresence(const String &spaceId, const char* deviceStatus) {
+void sendDevicePresenceToFirestore(const char* deviceId, const String &spaceId, const char* deviceStatus, int sensorPin) {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
   http.setTimeout(3000);
 
   String url = String("https://firestore.googleapis.com/v1/projects/") + PROJECT_ID +
-               "/databases/(default)/documents/esp32s/" + DEVICE_ID +
+               "/databases/(default)/documents/esp32s/" + deviceId +
                "?updateMask.fieldPaths=deviceId"
                "&updateMask.fieldPaths=spaceId"
                "&updateMask.fieldPaths=status"
                "&updateMask.fieldPaths=sensorType"
+               "&updateMask.fieldPaths=sensorPin"
                "&updateMask.fieldPaths=ipAddress"
                "&updateMask.fieldPaths=wifiRssi"
                "&key=" + API_KEY;
@@ -77,10 +80,11 @@ void announceDevicePresence(const String &spaceId, const char* deviceStatus) {
 
   String payload = "{"
     "\"fields\":{"
-      "\"deviceId\":{\"stringValue\":\"" + String(DEVICE_ID) + "\"},"
+      "\"deviceId\":{\"stringValue\":\"" + String(deviceId) + "\"},"
       "\"spaceId\":{\"stringValue\":\"" + spaceId + "\"},"
       "\"status\":{\"stringValue\":\"" + String(deviceStatus) + "\"},"
-      "\"sensorType\":{\"stringValue\":\"DUAL_MAX4466\"},"
+      "\"sensorType\":{\"stringValue\":\"MAX4466\"},"
+      "\"sensorPin\":{\"integerValue\":\"" + String(sensorPin) + "\"},"
       "\"ipAddress\":{\"stringValue\":\"" + WiFi.localIP().toString() + "\"},"
       "\"wifiRssi\":{\"integerValue\":\"" + String(WiFi.RSSI()) + "\"}"
     "}"
@@ -88,15 +92,15 @@ void announceDevicePresence(const String &spaceId, const char* deviceStatus) {
 
   int code = http.PATCH(payload);
   if (code == 200) {
-    Serial.printf("[Presence] %s -> %s (spaceId: '%s')\n",
-                  DEVICE_ID, deviceStatus, spaceId.length() > 0 ? spaceId.c_str() : "none");
+    Serial.printf("[Presence] %s (D%d) -> %s (spaceId: '%s')\n",
+                  deviceId, sensorPin, deviceStatus, spaceId.length() > 0 ? spaceId.c_str() : "none");
   } else {
-    Serial.printf("Presence announce error %d: %s\n", code, http.getString().c_str());
+    Serial.printf("Presence announce error %d (%s): %s\n", code, deviceId, http.getString().c_str());
   }
   http.end();
 }
 
-String findAssignedStudySpaceId() {
+String queryAssignedSpaceIdFromFirestore(const char* deviceId) {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
@@ -114,7 +118,7 @@ String findAssignedStudySpaceId() {
         "\"fieldFilter\":{"
           "\"field\":{\"fieldPath\":\"deviceId\"},"
           "\"op\":\"EQUAL\","
-          "\"value\":{\"stringValue\":\"" + String(DEVICE_ID) + "\"}"
+          "\"value\":{\"stringValue\":\"" + String(deviceId) + "\"}"
         "}"
       "},"
       "\"limit\":1"
@@ -135,27 +139,23 @@ String findAssignedStudySpaceId() {
       }
     }
   } else {
-    Serial.printf("Space lookup error %d: %s\n", code, http.getString().c_str());
+    Serial.printf("Space lookup error %d (%s): %s\n", code, deviceId, http.getString().c_str());
   }
   http.end();
   return matchedSpaceId;
 }
 
-// Mic sampling & dual-mic combine
-void sampleMicrophone(
+// Mic sampling
+void readMicPinToDecibels(
   int adcPin,
   float quietVoltsRef,
   float quietDbRef,
-  int &outMinRaw,
-  int &outMaxRaw,
   int &outDcBias,
   float &outVpp,
   float &outDb,
   bool &outIsConnected
 ) {
   float sumVpp = 0.0f;
-  int globalMin = 4095;
-  int globalMax = 0;
   long totalSum = 0;
   long totalCount = 0;
   int validWindows = 0;
@@ -176,17 +176,12 @@ void sampleMicrophone(
     }
 
     if (maxSample >= minSample && maxSample > 0) {
-      float windowVpp = ((maxSample - minSample) * 3.3f) / 4095.0f;
-      sumVpp += windowVpp;
+      sumVpp += ((maxSample - minSample) * 3.3f) / 4095.0f;
       validWindows++;
-      if (minSample < globalMin) globalMin = minSample;
-      if (maxSample > globalMax) globalMax = maxSample;
     }
   }
 
   outDcBias = (totalCount > 0) ? (int)(totalSum / totalCount) : 0;
-  outMinRaw = (globalMin == 4095) ? 0 : globalMin;
-  outMaxRaw = globalMax;
   outVpp = (validWindows > 0) ? (sumVpp / (float)validWindows) : 0.0f;
 
   bool hasSamples = (totalCount > 0) && (validWindows > 0);
@@ -208,51 +203,54 @@ void sampleMicrophone(
   outDb = roundf(db * 10.0f) / 10.0f;
 }
 
-float combineMicrophones(
-  float mic1Db,
-  bool mic1Connected,
-  float mic2Db,
-  bool mic2Connected,
-  const char* &outMethod
+// Firebase upload calls
+String buildFirestoreRoomAndLogJson(
+  const char* deviceId,
+  const String &spaceId,
+  int sensorPin,
+  float decibels,
+  float vpp,
+  const char* status,
+  bool isConnected,
+  const String &timestamp
 ) {
-  if (mic1Connected && mic2Connected) {
-    float energy1 = powf(10.0f, mic1Db / 10.0f);
-    float energy2 = powf(10.0f, mic2Db / 10.0f);
-    float combinedDb = 10.0f * log10f((energy1 + energy2) / 2.0f);
-    outMethod = "ENERGY_AVG";
-    return roundf(combinedDb * 10.0f) / 10.0f;
-  }
-  if (mic1Connected) {
-    outMethod = "MIC1_ONLY";
-    return mic1Db;
-  }
-  if (mic2Connected) {
-    outMethod = "MIC2_ONLY";
-    return mic2Db;
-  }
-  outMethod = "NONE";
-  return DB_MIN;
+  bool isAvailable = isConnected && (decibels < NOISY_MIN_DB);
+  String spaceDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/studySpaces/" + spaceId;
+  String logDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/esp32s/" + deviceId + "/logs/log_" + String(logNumber);
+
+  return "{"
+    "\"update\":{"
+      "\"name\":\"" + spaceDoc + "\","
+      "\"fields\":{"
+        "\"noiseLevel\":{\"doubleValue\":" + String(decibels, 1) + "},"
+        "\"status\":{\"stringValue\":\"" + String(status) + "\"},"
+        "\"isAvailable\":{\"booleanValue\":" + String(isAvailable ? "true" : "false") + "},"
+        "\"lastUpdated\":{\"timestampValue\":\"" + timestamp + "\"}"
+      "}"
+    "},"
+    "\"updateMask\":{\"fieldPaths\":[\"noiseLevel\",\"status\",\"isAvailable\",\"lastUpdated\"]},"
+    "\"currentDocument\":{\"exists\":true}"
+  "},"
+  "{"
+    "\"update\":{"
+      "\"name\":\"" + logDoc + "\","
+      "\"fields\":{"
+        "\"logNumber\":{\"integerValue\":\"" + String(logNumber) + "\"},"
+        "\"noiseLevel\":{\"doubleValue\":" + String(decibels, 1) + "},"
+        "\"rawVolts\":{\"doubleValue\":" + String(vpp, 4) + "},"
+        "\"status\":{\"stringValue\":\"" + String(status) + "\"},"
+        "\"sensorPin\":{\"integerValue\":\"" + String(sensorPin) + "\"},"
+        "\"connectedNetwork\":{\"stringValue\":\"" + WiFi.SSID() + "\"},"
+        "\"wifiRssi\":{\"integerValue\":\"" + String(WiFi.RSSI()) + "\"},"
+        "\"uptimeSeconds\":{\"integerValue\":\"" + String(millis() / 1000) + "\"},"
+        "\"ipAddress\":{\"stringValue\":\"" + WiFi.localIP().toString() + "\"},"
+        "\"timestamp\":{\"timestampValue\":\"" + timestamp + "\"}"
+      "}"
+    "}"
+  "}";
 }
 
-// Firebase telemetry upload
-bool uploadDualMicTelemetry(
-  const String &spaceId,
-  float combinedDb,
-  float combinedVpp,
-  const char* overallStatus,
-  float mic1Db,
-  float mic1Vpp,
-  const char* mic1Status,
-  float mic2Db,
-  float mic2Vpp,
-  const char* mic2Status,
-  const char* combineMethod,
-  bool anyMicConnected
-) {
-  logNumber++;
-  String timestamp = isoNow();
-  bool isAvailable = anyMicConnected && (combinedDb < NOISY_MIN_DB);
-
+int commitBatchToFirestore(const String &writesJson) {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
@@ -260,71 +258,15 @@ bool uploadDualMicTelemetry(
 
   String url = String("https://firestore.googleapis.com/v1/projects/") + PROJECT_ID +
                "/databases/(default)/documents:commit?key=" + API_KEY;
-  if (!http.begin(client, url)) return true;
+  if (!http.begin(client, url)) return -1;
   http.addHeader("Content-Type", "application/json");
-
-  String spaceDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/studySpaces/" + spaceId;
-  String logDoc = String("projects/") + PROJECT_ID + "/databases/(default)/documents/esp32s/" + DEVICE_ID + "/logs/log_" + String(logNumber);
-
-  String payload = "{"
-    "\"writes\":["
-      "{"
-        "\"update\":{"
-          "\"name\":\"" + spaceDoc + "\","
-          "\"fields\":{"
-            "\"noiseLevel\":{\"doubleValue\":" + String(combinedDb, 1) + "},"
-            "\"status\":{\"stringValue\":\"" + String(overallStatus) + "\"},"
-            "\"isAvailable\":{\"booleanValue\":" + String(isAvailable ? "true" : "false") + "},"
-            "\"lastUpdated\":{\"timestampValue\":\"" + timestamp + "\"}"
-          "}"
-        "},"
-        "\"updateMask\":{\"fieldPaths\":[\"noiseLevel\",\"status\",\"isAvailable\",\"lastUpdated\"]},"
-        "\"currentDocument\":{\"exists\":true}"
-      "},"
-      "{"
-        "\"update\":{"
-          "\"name\":\"" + logDoc + "\","
-          "\"fields\":{"
-            "\"logNumber\":{\"integerValue\":\"" + String(logNumber) + "\"},"
-            "\"noiseLevel\":{\"doubleValue\":" + String(combinedDb, 1) + "},"
-            "\"rawVolts\":{\"doubleValue\":" + String(combinedVpp, 4) + "},"
-            "\"status\":{\"stringValue\":\"" + String(overallStatus) + "\"},"
-            "\"connectedNetwork\":{\"stringValue\":\"" + WiFi.SSID() + "\"},"
-            "\"wifiRssi\":{\"integerValue\":\"" + String(WiFi.RSSI()) + "\"},"
-            "\"uptimeSeconds\":{\"integerValue\":\"" + String(millis() / 1000) + "\"},"
-            "\"ipAddress\":{\"stringValue\":\"" + WiFi.localIP().toString() + "\"},"
-            "\"timestamp\":{\"timestampValue\":\"" + timestamp + "\"},"
-            "\"mic1Db\":{\"doubleValue\":" + String(mic1Db, 1) + "},"
-            "\"mic1Volts\":{\"doubleValue\":" + String(mic1Vpp, 4) + "},"
-            "\"mic1Status\":{\"stringValue\":\"" + String(mic1Status) + "\"},"
-            "\"mic2Db\":{\"doubleValue\":" + String(mic2Db, 1) + "},"
-            "\"mic2Volts\":{\"doubleValue\":" + String(mic2Vpp, 4) + "},"
-            "\"mic2Status\":{\"stringValue\":\"" + String(mic2Status) + "\"},"
-            "\"combineMethod\":{\"stringValue\":\"" + String(combineMethod) + "\"}"
-          "}"
-        "}"
-      "}"
-    "]"
-  "}";
-
-  int code = http.POST(payload);
-  bool stillPaired = true;
-
-  if (code == 200) {
-    Serial.printf("[Sync #%ld] Room: %s | Combined: %.1f dB (%s | %s) | M1: %.1f dB (%s) | M2: %.1f dB (%s)\n",
-                  logNumber, spaceId.c_str(), combinedDb, overallStatus, combineMethod, mic1Db, mic1Status, mic2Db, mic2Status);
-  } else if (code == 404 || code == 400) {
-    Serial.printf("[Unpaired] Study space '%s' no longer exists (HTTP %d). Waiting for Admin...\n",
-                  spaceId.c_str(), code);
-    stillPaired = false;
-  } else {
-    Serial.printf("Firestore commit error %d: %s\n", code, http.getString().c_str());
-  }
+  int code = http.POST("{\"writes\":[" + writesJson + "]}");
   http.end();
-  return stillPaired;
+  return code;
 }
 
-void connectWiFi() {
+// WiFi setup
+void connectToWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
   Serial.print("Connecting to WiFi");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -335,6 +277,7 @@ void connectWiFi() {
   Serial.println("\nConnected: " + WiFi.localIP().toString());
 }
 
+// Setup
 void setup() {
   Serial.begin(115200);
   analogReadResolution(12);
@@ -344,33 +287,46 @@ void setup() {
   analogSetPinAttenuation(MIC_2_PIN, ADC_11db);
 
   WiFi.mode(WIFI_STA);
-  connectWiFi();
+  connectToWifi();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   while (time(nullptr) < 100000) delay(200);
 
   logNumber = (long)time(nullptr);
   lastUploadMillis = millis();
-  announceDevicePresence("", "UNASSIGNED");
+  sendDevicePresenceToFirestore(DEVICE_1_ID, "", "UNASSIGNED", MIC_1_PIN);
+  sendDevicePresenceToFirestore(DEVICE_2_ID, "", "UNASSIGNED", MIC_2_PIN);
 }
 
+// Main loop
 void loop() {
-  connectWiFi();
-
+  connectToWifi();
   unsigned long currentMillis = millis();
 
   // Pairing check
-  if (assignedSpaceId.length() == 0) {
-    if (currentMillis - lastPairCheckMillis >= PAIR_CHECK_INTERVAL_MS) {
-      lastPairCheckMillis = currentMillis;
-      String foundSpaceId = findAssignedStudySpaceId();
-      if (foundSpaceId.length() > 0) {
-        assignedSpaceId = foundSpaceId;
-        Serial.printf("[Paired] Assigned by Admin to studySpaces/%s\n", assignedSpaceId.c_str());
-        announceDevicePresence(assignedSpaceId, "PAIRED");
-      } else {
-        Serial.printf("Waiting for Admin to add device '%s' in SilentSpot app...\n", DEVICE_ID);
+  if ((assignedSpaceId1.length() == 0 || assignedSpaceId2.length() == 0) &&
+      (currentMillis - lastPairCheckMillis >= PAIR_CHECK_INTERVAL_MS)) {
+    lastPairCheckMillis = currentMillis;
+
+    if (assignedSpaceId1.length() == 0) {
+      String found1 = queryAssignedSpaceIdFromFirestore(DEVICE_1_ID);
+      if (found1.length() > 0) {
+        assignedSpaceId1 = found1;
+        Serial.printf("[Paired] %s (D%d) -> studySpaces/%s\n", DEVICE_1_ID, MIC_1_PIN, assignedSpaceId1.c_str());
+        sendDevicePresenceToFirestore(DEVICE_1_ID, assignedSpaceId1, "PAIRED", MIC_1_PIN);
       }
     }
+
+    if (assignedSpaceId2.length() == 0) {
+      String found2 = queryAssignedSpaceIdFromFirestore(DEVICE_2_ID);
+      if (found2.length() > 0) {
+        assignedSpaceId2 = found2;
+        Serial.printf("[Paired] %s (D%d) -> studySpaces/%s\n", DEVICE_2_ID, MIC_2_PIN, assignedSpaceId2.c_str());
+        sendDevicePresenceToFirestore(DEVICE_2_ID, assignedSpaceId2, "PAIRED", MIC_2_PIN);
+      }
+    }
+  }
+
+  if (assignedSpaceId1.length() == 0 && assignedSpaceId2.length() == 0) {
     return;
   }
 
@@ -379,38 +335,45 @@ void loop() {
   }
   lastUploadMillis = currentMillis;
 
-  // Mic 1
-  int mic1Min = 0, mic1Max = 0, mic1Bias = 0;
-  float mic1Vpp = 0.0f, mic1Db = 0.0f;
-  bool mic1Connected = false;
-  sampleMicrophone(MIC_1_PIN, V_REF_MIC_1, DB_OFFSET_1, mic1Min, mic1Max, mic1Bias, mic1Vpp, mic1Db, mic1Connected);
-  const char* mic1Status = mic1Connected ? classifyNoise(mic1Db) : "DISCONNECTED";
+  logNumber++;
+  String timestamp = getUtcTimestampString();
+  String writesJson = "";
 
-  // Mic 2
-  int mic2Min = 0, mic2Max = 0, mic2Bias = 0;
-  float mic2Vpp = 0.0f, mic2Db = 0.0f;
-  bool mic2Connected = false;
-  sampleMicrophone(MIC_2_PIN, V_REF_MIC_2, DB_OFFSET_2, mic2Min, mic2Max, mic2Bias, mic2Vpp, mic2Db, mic2Connected);
-  const char* mic2Status = mic2Connected ? classifyNoise(mic2Db) : "DISCONNECTED";
+  // Mic 1 code
+  if (assignedSpaceId1.length() > 0) {
+    int mic1Bias = 0;
+    float mic1Vpp = 0.0f, mic1Db = 0.0f;
+    bool mic1Connected = false;
+    readMicPinToDecibels(MIC_1_PIN, V_REF_MIC_1, DB_OFFSET_1, mic1Bias, mic1Vpp, mic1Db, mic1Connected);
+    const char* mic1Status = mic1Connected ? getNoiseStatusFromDb(mic1Db) : "DISCONNECTED";
+    Serial.printf("[#%ld] %s (D%d -> %s): %.1f dB (%s)\n", logNumber, DEVICE_1_ID, MIC_1_PIN, assignedSpaceId1.c_str(), mic1Db, mic1Status);
+    writesJson += buildFirestoreRoomAndLogJson(DEVICE_1_ID, assignedSpaceId1, MIC_1_PIN, mic1Db, mic1Vpp, mic1Status, mic1Connected, timestamp);
+  }
 
-  // Combine & upload
-  const char* combineMethod = "NONE";
-  float combinedDb = combineMicrophones(mic1Db, mic1Connected, mic2Db, mic2Connected, combineMethod);
-  bool anyMicConnected = mic1Connected || mic2Connected;
-  const char* overallStatus = anyMicConnected ? classifyNoise(combinedDb) : "OFFLINE";
-  float combinedVpp = (mic1Vpp > mic2Vpp) ? mic1Vpp : mic2Vpp;
+  // Mic 2 code
+  if (assignedSpaceId2.length() > 0) {
+    int mic2Bias = 0;
+    float mic2Vpp = 0.0f, mic2Db = 0.0f;
+    bool mic2Connected = false;
+    readMicPinToDecibels(MIC_2_PIN, V_REF_MIC_2, DB_OFFSET_2, mic2Bias, mic2Vpp, mic2Db, mic2Connected);
+    const char* mic2Status = mic2Connected ? getNoiseStatusFromDb(mic2Db) : "DISCONNECTED";
+    Serial.printf("[#%ld] %s (D%d -> %s): %.1f dB (%s)\n", logNumber, DEVICE_2_ID, MIC_2_PIN, assignedSpaceId2.c_str(), mic2Db, mic2Status);
+    if (writesJson.length() > 0) writesJson += ",";
+    writesJson += buildFirestoreRoomAndLogJson(DEVICE_2_ID, assignedSpaceId2, MIC_2_PIN, mic2Db, mic2Vpp, mic2Status, mic2Connected, timestamp);
+  }
 
-  bool stillPaired = uploadDualMicTelemetry(
-    assignedSpaceId,
-    combinedDb, combinedVpp, overallStatus,
-    mic1Db, mic1Vpp, mic1Status,
-    mic2Db, mic2Vpp, mic2Status,
-    combineMethod, anyMicConnected
-  );
-
-  if (!stillPaired) {
-    assignedSpaceId = "";
-    lastPairCheckMillis = currentMillis;
-    announceDevicePresence("", "UNASSIGNED");
+  // Firebase commit
+  int code = commitBatchToFirestore(writesJson);
+  if (code == 404 || code == 400) {
+    if (assignedSpaceId1.length() > 0 && queryAssignedSpaceIdFromFirestore(DEVICE_1_ID).length() == 0) {
+      assignedSpaceId1 = "";
+      sendDevicePresenceToFirestore(DEVICE_1_ID, "", "UNASSIGNED", MIC_1_PIN);
+    }
+    if (assignedSpaceId2.length() > 0 && queryAssignedSpaceIdFromFirestore(DEVICE_2_ID).length() == 0) {
+      assignedSpaceId2 = "";
+      sendDevicePresenceToFirestore(DEVICE_2_ID, "", "UNASSIGNED", MIC_2_PIN);
+    }
+  } else if (code != 200) {
+    Serial.printf("Firestore commit error %d\n", code);
   }
 }

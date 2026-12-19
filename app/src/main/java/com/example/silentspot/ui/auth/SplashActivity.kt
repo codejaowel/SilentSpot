@@ -7,7 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.example.silentspot.data.repository.AuthRepository
 import com.example.silentspot.databinding.ActivitySplashBinding
 import com.example.silentspot.ui.dashboard.DashboardActivity
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 
 class SplashActivity : AppCompatActivity() {
 
@@ -18,11 +18,11 @@ class SplashActivity : AppCompatActivity() {
         binding = ActivitySplashBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        startIntroAnimations()
-        scheduleNextScreenNavigation()
+        playSplashLogoAnimation()
+        routeToDashboardOrLogin()
     }
 
-    private fun startIntroAnimations() {
+    private fun playSplashLogoAnimation() {
         binding.layoutSplashContent.animate()
             .alpha(1f)
             .translationY(0f)
@@ -35,12 +35,12 @@ class SplashActivity : AppCompatActivity() {
             .setStartDelay(500)
     }
 
-    private fun scheduleNextScreenNavigation() {
+    private fun routeToDashboardOrLogin() {
         binding.root.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
 
             val destinationActivity = runCatching {
-                if (AuthRepository.isLoggedIn(this)) {
+                if (AuthRepository.hasActiveUserSession(this)) {
                     DashboardActivity::class.java
                 } else {
                     LoginActivity::class.java
@@ -54,7 +54,7 @@ class SplashActivity : AppCompatActivity() {
             finish()
             @Suppress("DEPRECATION")
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        }, Constants.SPLASH_DELAY_MS)
+        }, AppConstants.SPLASH_DELAY_MS)
     }
 
     private companion object {

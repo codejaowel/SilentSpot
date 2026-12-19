@@ -452,9 +452,9 @@
                     android:textColor="@color/colorTextMuted"
                     android:textSize="12sp" />
 
-                <!-- Dual MAX4466 Microphone Diagnostics Card -->
+                <!-- MAX4466 Sensor Diagnostics Card -->
                 <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardDualMicDiagnostics"
+                    android:id="@+id/cardSensorDiagnostics"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
@@ -482,16 +482,17 @@
                                 android:layout_weight="1"
                                 android:fontFamily="sans-serif-medium"
                                 android:letterSpacing="0.04"
-                                android:text="DUAL MAX4466 MICROPHONES"
+                                android:text="MAX4466 SENSOR DIAGNOSTICS"
                                 android:textColor="@color/colorTextSecondary"
                                 android:textSize="11sp" />
 
                             <TextView
-                                android:id="@+id/tvDualMicCombineMode"
+                                android:id="@+id/tvSensorPin"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Waiting for telemetry"
-                                android:textColor="@color/colorTextMuted"
+                                android:fontFamily="monospace"
+                                android:text="GPIO --"
+                                android:textColor="@color/colorPrimary"
                                 android:textSize="11sp" />
 
                         </LinearLayout>
@@ -500,112 +501,50 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
-                            android:baselineAligned="false"
-                            android:orientation="horizontal">
+                            android:background="@drawable/bg_bento_subtle"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="12dp">
 
-                            <!-- Microphone 1 (GPIO 35) -->
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
-                                android:background="@drawable/bg_bento_subtle"
-                                android:orientation="vertical"
-                                android:padding="10dp">
+                                android:orientation="vertical">
 
                                 <TextView
-                                    android:id="@+id/tvMic1Title"
+                                    android:id="@+id/tvSensorReading"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:text="Mic 1 (GPIO 35)"
-                                    android:textColor="@color/colorTextSecondary"
-                                    android:textSize="11sp" />
-
-                                <TextView
-                                    android:id="@+id/tvMic1Reading"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
                                     android:fontFamily="serif"
                                     android:text="-- dB"
                                     android:textColor="@color/colorTextPrimary"
-                                    android:textSize="18sp"
+                                    android:textSize="20sp"
                                     android:textStyle="bold" />
 
                                 <TextView
-                                    android:id="@+id/tvMic1Voltage"
+                                    android:id="@+id/tvSensorVoltage"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:fontFamily="monospace"
                                     android:text="Vpp: -- V"
                                     android:textColor="@color/colorTextMuted"
-                                    android:textSize="10sp" />
-
-                                <TextView
-                                    android:id="@+id/tvMic1Status"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:text="Status: --"
-                                    android:textColor="@color/colorTextMuted"
                                     android:textSize="11sp" />
 
                             </LinearLayout>
 
-                            <!-- Microphone 2 (GPIO 34) -->
-                            <LinearLayout
-                                android:layout_width="0dp"
+                            <TextView
+                                android:id="@+id/tvSensorStatus"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/bg_bento_subtle"
-                                android:orientation="vertical"
-                                android:padding="10dp">
-
-                                <TextView
-                                    android:id="@+id/tvMic2Title"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:text="Mic 2 (GPIO 34)"
-                                    android:textColor="@color/colorTextSecondary"
-                                    android:textSize="11sp" />
-
-                                <TextView
-                                    android:id="@+id/tvMic2Reading"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFamily="serif"
-                                    android:text="-- dB"
-                                    android:textColor="@color/colorTextPrimary"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/tvMic2Voltage"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:fontFamily="monospace"
-                                    android:text="Vpp: -- V"
-                                    android:textColor="@color/colorTextMuted"
-                                    android:textSize="10sp" />
-
-                                <TextView
-                                    android:id="@+id/tvMic2Status"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:text="Status: --"
-                                    android:textColor="@color/colorTextMuted"
-                                    android:textSize="11sp" />
-
-                            </LinearLayout>
+                                android:background="@drawable/bg_status_quiet"
+                                android:fontFamily="sans-serif-medium"
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="4dp"
+                                android:text="WAITING"
+                                android:textColor="@color/colorTextMuted"
+                                android:textSize="11sp" />
 
                         </LinearLayout>
 

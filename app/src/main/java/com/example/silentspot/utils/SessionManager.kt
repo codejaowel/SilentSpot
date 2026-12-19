@@ -6,11 +6,11 @@ import com.example.silentspot.data.model.User
 class SessionManager(context: Context) {
 
     private val preferences = context.applicationContext.getSharedPreferences(
-        Constants.PREFS_SESSION_NAME,
+        AppConstants.PREFS_SESSION_NAME,
         Context.MODE_PRIVATE
     )
 
-    fun save(user: User) {
+    fun saveUserToPrefs(user: User) {
         preferences.edit()
             .putString(KEY_USER_UID, user.uid)
             .putString(KEY_FIRST_NAME, user.firstName)
@@ -23,29 +23,29 @@ class SessionManager(context: Context) {
             .apply()
     }
 
-    fun getUser(): User? {
-        if (!isLoggedIn()) return null
+    fun getUserFromPrefs(): User? {
+        if (!isUserLoggedInPrefs()) return null
         return User(
-            uid = getValue(KEY_USER_UID),
-            firstName = getValue(KEY_FIRST_NAME),
-            middleName = getValue(KEY_MIDDLE_NAME),
-            lastName = getValue(KEY_LAST_NAME),
-            fullName = getValue(KEY_FULL_NAME),
-            email = getValue(KEY_EMAIL),
-            role = getValue(KEY_ROLE).ifEmpty { Constants.ROLE_STUDENT }
+            uid = readStringFromPrefs(KEY_USER_UID),
+            firstName = readStringFromPrefs(KEY_FIRST_NAME),
+            middleName = readStringFromPrefs(KEY_MIDDLE_NAME),
+            lastName = readStringFromPrefs(KEY_LAST_NAME),
+            fullName = readStringFromPrefs(KEY_FULL_NAME),
+            email = readStringFromPrefs(KEY_EMAIL),
+            role = readStringFromPrefs(KEY_ROLE).ifEmpty { AppConstants.ROLE_STUDENT }
         )
     }
 
-    fun userId(): String = getValue(KEY_USER_UID)
+    fun getUserIdFromPrefs(): String = readStringFromPrefs(KEY_USER_UID)
 
-    fun isLoggedIn(): Boolean =
-        preferences.getBoolean(KEY_IS_LOGGED_IN, false) && userId().isNotEmpty()
+    fun isUserLoggedInPrefs(): Boolean =
+        preferences.getBoolean(KEY_IS_LOGGED_IN, false) && getUserIdFromPrefs().isNotEmpty()
 
-    fun clear() {
+    fun clearUserPrefs() {
         preferences.edit().clear().apply()
     }
 
-    private fun getValue(key: String): String = preferences.getString(key, null).orEmpty()
+    private fun readStringFromPrefs(key: String): String = preferences.getString(key, null).orEmpty()
 
     private companion object {
         const val KEY_USER_UID = "user_uid"

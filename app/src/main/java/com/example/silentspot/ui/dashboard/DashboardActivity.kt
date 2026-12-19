@@ -16,13 +16,13 @@ import com.example.silentspot.databinding.ActivityDashboardBinding
 import com.example.silentspot.databinding.DialogAddStudySpaceBinding
 import com.example.silentspot.ui.auth.LoginActivity
 import com.example.silentspot.ui.studyspace.StudySpaceDetailActivity
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 import com.example.silentspot.utils.NoiseLevelUtils
-import com.example.silentspot.utils.NoiseLevelUtils.applyStatus
-import com.example.silentspot.utils.navigateTo
-import com.example.silentspot.utils.textOf
-import com.example.silentspot.utils.toast
-import com.example.silentspot.utils.visibleIf
+import com.example.silentspot.utils.NoiseLevelUtils.applyNoiseStatusToBadge
+import com.example.silentspot.utils.getInputText
+import com.example.silentspot.utils.openActivityAndClearBackstack
+import com.example.silentspot.utils.setVisibleOrGone
+import com.example.silentspot.utils.showShortToast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.firebase.Timestamp
@@ -46,126 +46,122 @@ class DashboardActivity : AppCompatActivity() {
         binding = ActivityDashboardBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.btnLogoutHeader.setOnClickListener { confirmLogout() }
+        binding.btnLogoutHeader.setOnClickListener { confirmAndSignOutUser() }
 
         binding.swipeRefreshDashboard.setColorSchemeResources(R.color.colorPrimary)
-        binding.swipeRefreshDashboard.setOnRefreshListener { startListeningToStudySpaces() }
+        binding.swipeRefreshDashboard.setOnRefreshListener { subscribeToLiveStudySpaces() }
 
         // Admin actions
-        binding.btnAddStudySpace.setOnClickListener { showAddStudySpaceDialog() }
-        binding.btnDeleteSelectedSpace.setOnClickListener { confirmDeleteSelectedSpace() }
+        binding.btnAddStudySpace.setOnClickListener { openAddStudySpaceDialog() }
+        binding.btnDeleteSelectedSpace.setOnClickListener { confirmAndDeleteSelectedSpace() }
 
-        loadUserProfile()
-        startListeningToStudySpaces()
+        loadAndApplyUserProfile()
+        subscribeToLiveStudySpaces()
     }
 
     // Session & roles
+    private fun loadAndApplyUserProfile() {
+        val cachedUser = AuthRepository.getSavedUserFromSession(this)
+        updateRoleBasedDashboardUi(cachedUser)
 
-    private fun loadUserProfile() {
-        val cachedUser = AuthRepository.currentUser(this)
-        applyUserRoleUi(cachedUser)
-
-        AuthRepository.fetchProfile(this) { freshUser ->
-            if (isFinishing || isDestroyed) return@fetchProfile
-            applyUserRoleUi(freshUser)
+        AuthRepository.refreshUserProfileFromFirestore(this) { freshUser ->
+            if (isFinishing || isDestroyed) return@refreshUserProfileFromFirestore
+            updateRoleBasedDashboardUi(freshUser)
         }
     }
 
-    private fun applyUserRoleUi(user: User?) {
-        val firstName = user?.displayFirstName() ?: "Student"
+    private fun updateRoleBasedDashboardUi(user: User?) {
+        val firstName = user?.getDisplayFirstName() ?: "Student"
         isAdminUser = user?.isAdmin == true
 
         binding.tvDashboardGreeting.text = if (isAdminUser) "Administrator Mode" else "Good day,"
         binding.tvDashboardUserName.text = firstName
-        binding.tvDashboardRoleBadge.visibleIf(isAdminUser)
+        binding.tvDashboardRoleBadge.setVisibleOrGone(isAdminUser)
 
-        binding.layoutAdminControls.visibleIf(isAdminUser)
-        binding.btnViewRoomDetails.visibleIf(isAdminUser)
-        binding.btnDeleteSelectedSpace.visibleIf(isAdminUser && selectedSpace != null)
-        binding.tvSelectedRoomDevice.visibleIf(isAdminUser)
+        binding.layoutAdminControls.setVisibleOrGone(isAdminUser)
+        binding.btnViewRoomDetails.setVisibleOrGone(isAdminUser)
+        binding.btnDeleteSelectedSpace.setVisibleOrGone(isAdminUser && selectedSpace != null)
+        binding.tvSelectedRoomDevice.setVisibleOrGone(isAdminUser)
     }
 
     // Campus overview
-
-    private fun startListeningToStudySpaces() {
-        renderDashboardState(isLoading = true)
+    private fun subscribeToLiveStudySpaces() {
+        renderDashboardSections(isLoading = true)
         studySpacesListener?.remove()
-        studySpacesListener = StudySpaceRepository.listenToStudySpaces(
+        studySpacesListener = StudySpaceRepository.observeStudySpacesFromFirestore(
             onUpdate = { spaces ->
-                if (isFinishing || isDestroyed) return@listenToStudySpaces
-                renderDashboardState(studySpaces = spaces)
+                if (isFinishing || isDestroyed) return@observeStudySpacesFromFirestore
+                renderDashboardSections(studySpaces = spaces)
             },
             onError = { errorMessage ->
-                if (isFinishing || isDestroyed) return@listenToStudySpaces
-                renderDashboardState()
+                if (isFinishing || isDestroyed) return@observeStudySpacesFromFirestore
+                renderDashboardSections()
                 Snackbar.make(binding.root, errorMessage, Snackbar.LENGTH_LONG).show()
             }
         )
     }
 
-    private fun renderDashboardState(
+    private fun renderDashboardSections(
         studySpaces: List<StudySpace> = emptyList(),
         isLoading: Boolean = false
     ) = with(binding) {
         if (!isLoading) swipeRefreshDashboard.isRefreshing = false
 
-        layoutDashboardLoading.visibleIf(isLoading)
-        layoutDashboardEmpty.visibleIf(!isLoading && studySpaces.isEmpty())
-        layoutCampusOverview.visibleIf(!isLoading && studySpaces.isNotEmpty())
-        cardLiveGraphMonitor.visibleIf(!isLoading && studySpaces.isNotEmpty())
+        layoutDashboardLoading.setVisibleOrGone(isLoading)
+        layoutDashboardEmpty.setVisibleOrGone(!isLoading && studySpaces.isEmpty())
+        layoutCampusOverview.setVisibleOrGone(!isLoading && studySpaces.isNotEmpty())
+        cardLiveGraphMonitor.setVisibleOrGone(!isLoading && studySpaces.isNotEmpty())
         if (isLoading) return@with
 
         currentSpaces = studySpaces
         if (studySpaces.isEmpty()) {
-            clearSelectedSpace()
+            resetSelectedStudySpace()
             return@with
         }
 
-        val quietestSpace = updateCampusOverview(studySpaces)
-
-        // Room dropdown & waveform
-        updateSpaceDropdown(studySpaces)
+        val quietestSpace = renderCampusOverviewCards(studySpaces)
+        populateStudySpaceDropdown(studySpaces)
 
         val existingSelection = studySpaces.find { it.id == selectedSpaceId }
         if (existingSelection != null) {
-            updateSelectedSpaceSummary(existingSelection)
+            renderSelectedSpaceCard(existingSelection)
         } else {
             val defaultSpace = quietestSpace ?: studySpaces.first()
-            selectStudySpace(defaultSpace)
+            selectSpaceAndStartWaveform(defaultSpace)
         }
     }
 
-    private fun updateCampusOverview(studySpaces: List<StudySpace>): StudySpace? = with(binding) {
+    private fun renderCampusOverviewCards(studySpaces: List<StudySpace>): StudySpace? = with(binding) {
         tvStatSpacesCount.text = "${studySpaces.size} Active"
 
-        val averageDb = NoiseLevelUtils.calculateAverageNoise(studySpaces)
+        val averageDb = NoiseLevelUtils.calculateCampusAverageDb(studySpaces)
         if (averageDb == null) {
             tvStatAvgNoise.text = "-- dB"
             tvStatAvgNoise.setTextColor(ContextCompat.getColor(this@DashboardActivity, R.color.colorTextMuted))
         } else {
-            val averageStatus = NoiseLevelUtils.classify(averageDb)
+            val averageStatus = NoiseLevelUtils.getNoiseStatusLabel(averageDb)
             tvStatAvgNoise.text = "${averageDb.toInt()} dB"
             tvStatAvgNoise.setTextColor(
-                ContextCompat.getColor(this@DashboardActivity, NoiseLevelUtils.statusColor(averageStatus))
+                ContextCompat.getColor(this@DashboardActivity, NoiseLevelUtils.getStatusColorRes(averageStatus))
             )
         }
 
-        val quietestSpace = NoiseLevelUtils.findQuietest(studySpaces)
-        cardRecommendation.visibleIf(quietestSpace != null)
-        tvRecommendEmpty.visibleIf(quietestSpace == null)
+        val quietestSpace = NoiseLevelUtils.findQuietestAvailableSpace(studySpaces)
+        cardRecommendation.setVisibleOrGone(quietestSpace != null)
+        tvRecommendEmpty.setVisibleOrGone(quietestSpace == null)
 
         if (quietestSpace != null) {
             tvRecommendName.text = quietestSpace.name
-            tvRecommendDb.text = "${NoiseLevelUtils.formatDb(quietestSpace.noiseLevel)} dB"
+            tvRecommendDb.text = "${NoiseLevelUtils.formatDbToText(quietestSpace.noiseLevel)} dB"
             cardRecommendation.setOnClickListener {
-                selectStudySpace(quietestSpace)
+                selectSpaceAndStartWaveform(quietestSpace)
                 scrollDashboard.smoothScrollTo(0, cardLiveGraphMonitor.top)
             }
         }
         return quietestSpace
     }
 
-    private fun updateSpaceDropdown(studySpaces: List<StudySpace>) = with(binding) {
+    private fun populateStudySpaceDropdown(studySpaces: List<StudySpace>) = with(binding) {
         val spaceNames = studySpaces.map { it.name }
         if (currentSpaceNames != spaceNames) {
             currentSpaceNames = spaceNames
@@ -177,29 +173,28 @@ class DashboardActivity : AppCompatActivity() {
             actvSpaceSelector.setAdapter(adapter)
             actvSpaceSelector.setOnItemClickListener { _, _, position, _ ->
                 val chosenSpace = studySpaces.getOrNull(position) ?: return@setOnItemClickListener
-                selectStudySpace(chosenSpace)
+                selectSpaceAndStartWaveform(chosenSpace)
             }
         }
     }
 
-    private fun clearSelectedSpace() = with(binding) {
+    private fun resetSelectedStudySpace() = with(binding) {
         selectedSpace = null
         selectedSpaceId = null
         currentSpaceNames = emptyList()
         activeListeningDeviceId = null
         noiseHistoryListener?.remove()
         noiseHistoryListener = null
-        btnDeleteSelectedSpace.visibleIf(false)
+        btnDeleteSelectedSpace.setVisibleOrGone(false)
     }
 
     // Room dropdown & waveform
-
-    private fun selectStudySpace(studySpace: StudySpace) {
-        updateSelectedSpaceSummary(studySpace)
-        startListeningToNoiseHistory(studySpace)
+    private fun selectSpaceAndStartWaveform(studySpace: StudySpace) {
+        renderSelectedSpaceCard(studySpace)
+        subscribeToSelectedSpaceWaveform(studySpace)
     }
 
-    private fun updateSelectedSpaceSummary(studySpace: StudySpace) = with(binding) {
+    private fun renderSelectedSpaceCard(studySpace: StudySpace) = with(binding) {
         selectedSpace = studySpace
         selectedSpaceId = studySpace.id
 
@@ -209,8 +204,8 @@ class DashboardActivity : AppCompatActivity() {
 
         tvSelectedRoomName.text = studySpace.name
         tvSelectedRoomLocation.text = studySpace.location.ifEmpty { "Campus Area" }
-        tvSelectedRoomDb.text = "${NoiseLevelUtils.formatDb(studySpace.noiseLevel)} dB"
-        tvGraphStatusBadge.applyStatus(studySpace.noiseLevel)
+        tvSelectedRoomDb.text = "${NoiseLevelUtils.formatDbToText(studySpace.noiseLevel)} dB"
+        tvGraphStatusBadge.applyNoiseStatusToBadge(studySpace.noiseLevel)
 
         tvSelectedRoomThreshold.text = getString(R.string.label_threshold, studySpace.threshold)
         tvSelectedRoomAvailability.text =
@@ -222,17 +217,17 @@ class DashboardActivity : AppCompatActivity() {
             )
         )
 
-        val deviceId = studySpace.resolvedDeviceId()
+        val deviceId = studySpace.getAssignedDeviceIdOrDefault()
         tvSelectedRoomDevice.text = "Sensor: $deviceId"
 
-        btnViewRoomDetails.visibleIf(isAdminUser)
-        btnDeleteSelectedSpace.visibleIf(isAdminUser)
-        tvSelectedRoomDevice.visibleIf(isAdminUser)
+        btnViewRoomDetails.setVisibleOrGone(isAdminUser)
+        btnDeleteSelectedSpace.setVisibleOrGone(isAdminUser)
+        tvSelectedRoomDevice.setVisibleOrGone(isAdminUser)
 
         if (isAdminUser) {
             btnViewRoomDetails.setOnClickListener {
                 val detailIntent = Intent(this@DashboardActivity, StudySpaceDetailActivity::class.java)
-                    .putExtra(Constants.EXTRA_STUDY_SPACE, studySpace)
+                    .putExtra(AppConstants.EXTRA_STUDY_SPACE, studySpace)
                 startActivity(detailIntent)
                 @Suppress("DEPRECATION")
                 overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right)
@@ -242,43 +237,42 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
-    private fun startListeningToNoiseHistory(studySpace: StudySpace) = with(binding) {
-        val deviceId = studySpace.resolvedDeviceId()
+    private fun subscribeToSelectedSpaceWaveform(studySpace: StudySpace) = with(binding) {
+        val deviceId = studySpace.getAssignedDeviceIdOrDefault()
         if (activeListeningDeviceId == deviceId && noiseHistoryListener != null) {
             return@with
         }
         activeListeningDeviceId = deviceId
 
         noiseHistoryListener?.remove()
-        noiseGraphDashboard.setData(emptyList(), studySpace.threshold)
+        noiseGraphDashboard.updateWaveformData(emptyList(), studySpace.threshold)
         tvSelectedRoomGraphCaption.text = "Connecting live stream for ${studySpace.name}..."
 
-        noiseHistoryListener = StudySpaceRepository.listenToNoiseHistory(
+        noiseHistoryListener = StudySpaceRepository.observeNoiseHistoryFromFirestore(
             deviceId = deviceId,
-            limit = Constants.DEFAULT_HISTORY_LIMIT,
+            limit = AppConstants.DEFAULT_HISTORY_LIMIT,
             onUpdate = { readings ->
-                if (isFinishing || isDestroyed) return@listenToNoiseHistory
-                noiseGraphDashboard.setData(readings, studySpace.threshold)
+                if (isFinishing || isDestroyed) return@observeNoiseHistoryFromFirestore
+                noiseGraphDashboard.updateWaveformData(readings, studySpace.threshold)
                 tvSelectedRoomGraphCaption.text =
                     "Live sensor waveform (${readings.size} readings • dashed line = threshold limit):"
                 if (readings.isNotEmpty()) {
                     val latestDb = readings.last().toDouble()
-                    tvSelectedRoomDb.text = "${NoiseLevelUtils.formatDb(latestDb)} dB"
-                    tvGraphStatusBadge.applyStatus(latestDb)
+                    tvSelectedRoomDb.text = "${NoiseLevelUtils.formatDbToText(latestDb)} dB"
+                    tvGraphStatusBadge.applyNoiseStatusToBadge(latestDb)
                 }
             },
             onError = { errorMessage ->
-                if (isFinishing || isDestroyed) return@listenToNoiseHistory
+                if (isFinishing || isDestroyed) return@observeNoiseHistoryFromFirestore
                 tvSelectedRoomGraphCaption.text = "Sensor history unavailable: $errorMessage"
             }
         )
     }
 
     // Admin actions & logout
-
-    private fun showAddStudySpaceDialog() {
+    private fun openAddStudySpaceDialog() {
         if (!isAdminUser) {
-            toast("Administrator privileges required.")
+            showShortToast("Administrator privileges required.")
             return
         }
 
@@ -295,8 +289,8 @@ class DashboardActivity : AppCompatActivity() {
                 .filter { it.isNotEmpty() }
                 .toSet()
 
-            StudySpaceRepository.fetchUnassignedDeviceIds(assignedIds) { availableDevices ->
-                if (isFinishing || isDestroyed || !dialog.isShowing) return@fetchUnassignedDeviceIds
+            StudySpaceRepository.getUnassignedEsp32IdsFromFirestore(assignedIds) { availableDevices ->
+                if (isFinishing || isDestroyed || !dialog.isShowing) return@getUnassignedEsp32IdsFromFirestore
                 if (availableDevices.isNotEmpty()) {
                     val deviceAdapter = ArrayAdapter(
                         this,
@@ -314,9 +308,9 @@ class DashboardActivity : AppCompatActivity() {
 
             val addButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             addButton.setOnClickListener {
-                val spaceName = dialogBinding.etSpaceName.textOf()
-                val spaceLocation = dialogBinding.etSpaceLocation.textOf()
-                val deviceId = dialogBinding.etDeviceId.textOf()
+                val spaceName = dialogBinding.etSpaceName.getInputText()
+                val spaceLocation = dialogBinding.etSpaceLocation.getInputText()
+                val deviceId = dialogBinding.etDeviceId.getInputText()
 
                 dialogBinding.tilSpaceName.error =
                     if (spaceName.isEmpty()) "Space name is required" else null
@@ -333,28 +327,28 @@ class DashboardActivity : AppCompatActivity() {
                     name = spaceName,
                     location = spaceLocation.ifEmpty { "Campus" },
                     deviceId = deviceId,
-                    noiseLevel = Constants.DEFAULT_INITIAL_NOISE_DB,
-                    threshold = Constants.DEFAULT_THRESHOLD_DB,
-                    status = Constants.STATUS_QUIET,
+                    noiseLevel = AppConstants.DEFAULT_INITIAL_NOISE_DB,
+                    threshold = AppConstants.DEFAULT_THRESHOLD_DB,
+                    status = AppConstants.STATUS_QUIET,
                     isAvailable = true,
                     lastUpdated = Timestamp.now()
                 )
 
-                StudySpaceRepository.addStudySpace(
+                StudySpaceRepository.createStudySpaceInFirestore(
                     space = newSpace,
                     onSuccess = { createdSpaceId ->
-                        if (isFinishing || isDestroyed) return@addStudySpace
-                        toast("Study space '$spaceName' added and paired with '$deviceId'.")
+                        if (isFinishing || isDestroyed) return@createStudySpaceInFirestore
+                        showShortToast("Study space '$spaceName' added and paired with '$deviceId'.")
                         selectedSpaceId = createdSpaceId
                         dialog.dismiss()
                     },
                     onError = { errorMessage ->
-                        if (isFinishing || isDestroyed) return@addStudySpace
+                        if (isFinishing || isDestroyed) return@createStudySpaceInFirestore
                         addButton.isEnabled = true
                         if (errorMessage.contains("already assigned", ignoreCase = true)) {
                             dialogBinding.tilDeviceId.error = errorMessage
                         } else {
-                            toast("Failed to add space: $errorMessage")
+                            showShortToast("Failed to add space: $errorMessage")
                         }
                     }
                 )
@@ -364,14 +358,14 @@ class DashboardActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun confirmDeleteSelectedSpace() {
+    private fun confirmAndDeleteSelectedSpace() {
         if (!isAdminUser) {
-            toast("Administrator privileges required.")
+            showShortToast("Administrator privileges required.")
             return
         }
 
         val targetSpace = selectedSpace ?: run {
-            toast("No study space selected to delete.")
+            showShortToast("No study space selected to delete.")
             return
         }
 
@@ -379,20 +373,20 @@ class DashboardActivity : AppCompatActivity() {
             .setTitle("Delete Study Space?")
             .setMessage(
                 "Are you sure you want to permanently delete '${targetSpace.name}' (${targetSpace.location}) " +
-                    "and remove its ESP32 sensor mapping (${targetSpace.resolvedDeviceId()})?"
+                    "and remove its ESP32 sensor mapping (${targetSpace.getAssignedDeviceIdOrDefault()})?"
             )
             .setPositiveButton("Delete") { _, _ ->
-                StudySpaceRepository.deleteStudySpace(
+                StudySpaceRepository.deleteStudySpaceFromFirestore(
                     spaceId = targetSpace.id,
                     onSuccess = {
-                        if (isFinishing || isDestroyed) return@deleteStudySpace
-                        toast("Deleted '${targetSpace.name}'")
+                        if (isFinishing || isDestroyed) return@deleteStudySpaceFromFirestore
+                        showShortToast("Deleted '${targetSpace.name}'")
                         selectedSpaceId = null
                         selectedSpace = null
                     },
                     onError = { errorMessage ->
-                        if (isFinishing || isDestroyed) return@deleteStudySpace
-                        toast("Failed to delete space: $errorMessage")
+                        if (isFinishing || isDestroyed) return@deleteStudySpaceFromFirestore
+                        showShortToast("Failed to delete space: $errorMessage")
                     }
                 )
             }
@@ -400,15 +394,15 @@ class DashboardActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun confirmLogout() {
+    private fun confirmAndSignOutUser() {
         AlertDialog.Builder(this)
             .setTitle(R.string.title_logout_confirm)
             .setMessage(R.string.msg_logout_confirm)
             .setPositiveButton(R.string.btn_confirm) { _, _ ->
                 noiseHistoryListener?.remove()
                 studySpacesListener?.remove()
-                AuthRepository.signOut(this)
-                navigateTo(LoginActivity::class.java)
+                AuthRepository.clearUserSession(this)
+                openActivityAndClearBackstack(LoginActivity::class.java)
             }
             .setNegativeButton(R.string.btn_cancel, null)
             .show()

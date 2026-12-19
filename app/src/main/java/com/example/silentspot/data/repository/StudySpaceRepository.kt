@@ -3,7 +3,7 @@ package com.example.silentspot.data.repository
 import android.util.Log
 import com.example.silentspot.data.model.DeviceLog
 import com.example.silentspot.data.model.StudySpace
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 import com.example.silentspot.utils.NoiseLevelUtils
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -17,15 +17,15 @@ object StudySpaceRepository {
 
     private val firestore get() = FirebaseFirestore.getInstance()
 
-    // Study spaces
-    fun listenToStudySpaces(
+    // Firebase study spaces
+    fun observeStudySpacesFromFirestore(
         onUpdate: (List<StudySpace>) -> Unit,
         onError: (String) -> Unit
     ): ListenerRegistration =
-        firestore.collection(Constants.COLLECTION_STUDY_SPACES)
+        firestore.collection(AppConstants.COLLECTION_STUDY_SPACES)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(formatFirestoreError(error, "Could not load study spaces. Please check your connection."))
+                    onError(buildFirestoreErrorMessage(error, "Could not load study spaces. Please check your connection."))
                     return@addSnapshotListener
                 }
 
@@ -40,7 +40,7 @@ object StudySpaceRepository {
                 onUpdate(studySpaces.sortedBy { it.noiseLevel })
             }
 
-    fun addStudySpace(
+    fun createStudySpaceInFirestore(
         space: StudySpace,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
@@ -56,8 +56,8 @@ object StudySpaceRepository {
             return
         }
 
-        val spacesCollection = firestore.collection(Constants.COLLECTION_STUDY_SPACES)
-        spacesCollection.whereEqualTo(Constants.FIELD_DEVICE_ID, trimmedDeviceId)
+        val spacesCollection = firestore.collection(AppConstants.COLLECTION_STUDY_SPACES)
+        spacesCollection.whereEqualTo(AppConstants.FIELD_DEVICE_ID, trimmedDeviceId)
             .limit(1)
             .get()
             .addOnSuccessListener { existingSpaces ->
@@ -68,37 +68,38 @@ object StudySpaceRepository {
 
                 val documentRef = spacesCollection.document()
                 val payload = hashMapOf(
-                    Constants.FIELD_NAME to trimmedName,
-                    Constants.FIELD_LOCATION to space.location.trim().ifEmpty { "Campus" },
-                    Constants.FIELD_DEVICE_ID to trimmedDeviceId,
-                    Constants.FIELD_NOISE_LEVEL to space.noiseLevel,
-                    Constants.FIELD_THRESHOLD to space.threshold,
-                    Constants.FIELD_STATUS to NoiseLevelUtils.classify(space.noiseLevel),
-                    Constants.FIELD_IS_AVAILABLE to space.isAvailable,
-                    Constants.FIELD_LAST_UPDATED to (space.lastUpdated ?: Timestamp.now())
+                    AppConstants.FIELD_NAME to trimmedName,
+                    AppConstants.FIELD_LOCATION to space.location.trim().ifEmpty { "Campus" },
+                    AppConstants.FIELD_DEVICE_ID to trimmedDeviceId,
+                    AppConstants.FIELD_NOISE_LEVEL to space.noiseLevel,
+                    AppConstants.FIELD_THRESHOLD to space.threshold,
+                    AppConstants.FIELD_STATUS to NoiseLevelUtils.getNoiseStatusLabel(space.noiseLevel),
+                    AppConstants.FIELD_IS_AVAILABLE to space.isAvailable,
+                    AppConstants.FIELD_LAST_UPDATED to (space.lastUpdated ?: Timestamp.now())
                 )
 
                 documentRef.set(payload)
                     .addOnSuccessListener { onSuccess(documentRef.id) }
                     .addOnFailureListener { exception ->
-                        onError(formatFirestoreError(exception, "Failed to add study space."))
+                        onError(buildFirestoreErrorMessage(exception, "Failed to add study space."))
                     }
             }
             .addOnFailureListener { exception ->
-                onError(formatFirestoreError(exception, "Failed to verify device assignment."))
+                onError(buildFirestoreErrorMessage(exception, "Failed to verify device assignment."))
             }
     }
 
-    fun fetchUnassignedDeviceIds(
+    // Firebase ESP32 devices
+    fun getUnassignedEsp32IdsFromFirestore(
         assignedDeviceIds: Set<String>,
         onResult: (List<String>) -> Unit
     ) {
-        firestore.collection(Constants.COLLECTION_ESP32_DEVICES)
+        firestore.collection(AppConstants.COLLECTION_ESP32_DEVICES)
             .get()
             .addOnSuccessListener { snapshot ->
                 val availableIds = snapshot.documents
                     .mapNotNull { document ->
-                        document.id.ifBlank { document.getString(Constants.FIELD_DEVICE_ID).orEmpty() }
+                        document.id.ifBlank { document.getString(AppConstants.FIELD_DEVICE_ID).orEmpty() }
                             .trim()
                             .ifEmpty { null }
                     }
@@ -113,7 +114,7 @@ object StudySpaceRepository {
             }
     }
 
-    fun deleteStudySpace(
+    fun deleteStudySpaceFromFirestore(
         spaceId: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
@@ -123,83 +124,77 @@ object StudySpaceRepository {
             return
         }
 
-        firestore.collection(Constants.COLLECTION_STUDY_SPACES).document(spaceId).delete()
+        firestore.collection(AppConstants.COLLECTION_STUDY_SPACES).document(spaceId).delete()
             .addOnSuccessListener { onSuccess() }
             .addOnFailureListener { exception ->
-                onError(formatFirestoreError(exception, "Failed to delete study space."))
+                onError(buildFirestoreErrorMessage(exception, "Failed to delete study space."))
             }
     }
 
-    // Hardware logs
-    fun listenToDeviceLogs(
+    // Firebase hardware logs
+    fun observeDeviceLogsFromFirestore(
         deviceId: String,
-        limit: Long = Constants.DEFAULT_LOG_LIMIT,
+        limit: Long = AppConstants.DEFAULT_LOG_LIMIT,
         onUpdate: (List<DeviceLog>) -> Unit,
         onError: (String) -> Unit
     ): ListenerRegistration {
-        val resolvedId = deviceId.trim().ifEmpty { Constants.DEFAULT_DEVICE_ID }
-        return firestore.collection(Constants.COLLECTION_ESP32_DEVICES)
+        val resolvedId = deviceId.trim().ifEmpty { AppConstants.DEFAULT_DEVICE_ID }
+        return firestore.collection(AppConstants.COLLECTION_ESP32_DEVICES)
             .document(resolvedId)
-            .collection(Constants.SUBCOLLECTION_LOGS)
-            .orderBy(Constants.FIELD_LOG_NUMBER, Query.Direction.DESCENDING)
+            .collection(AppConstants.SUBCOLLECTION_LOGS)
+            .orderBy(AppConstants.FIELD_LOG_NUMBER, Query.Direction.DESCENDING)
             .limit(limit)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(formatFirestoreError(error, "Unable to read hardware logs."))
+                    onError(buildFirestoreErrorMessage(error, "Unable to read hardware logs."))
                     return@addSnapshotListener
                 }
-                val parsedLogs = snapshot?.documents.orEmpty().map(::parseDeviceLog)
+                val parsedLogs = snapshot?.documents.orEmpty().map(::convertDocumentToDeviceLog)
                 onUpdate(parsedLogs)
             }
     }
 
-    // Noise history
-    fun listenToNoiseHistory(
+    // Firebase noise history
+    fun observeNoiseHistoryFromFirestore(
         deviceId: String,
-        limit: Long = Constants.DEFAULT_HISTORY_LIMIT,
+        limit: Long = AppConstants.DEFAULT_HISTORY_LIMIT,
         onUpdate: (List<Float>) -> Unit,
         onError: (String) -> Unit
     ): ListenerRegistration {
-        val resolvedId = deviceId.trim().ifEmpty { Constants.DEFAULT_DEVICE_ID }
-        return firestore.collection(Constants.COLLECTION_ESP32_DEVICES)
+        val resolvedId = deviceId.trim().ifEmpty { AppConstants.DEFAULT_DEVICE_ID }
+        return firestore.collection(AppConstants.COLLECTION_ESP32_DEVICES)
             .document(resolvedId)
-            .collection(Constants.SUBCOLLECTION_LOGS)
-            .orderBy(Constants.FIELD_LOG_NUMBER, Query.Direction.DESCENDING)
+            .collection(AppConstants.SUBCOLLECTION_LOGS)
+            .orderBy(AppConstants.FIELD_LOG_NUMBER, Query.Direction.DESCENDING)
             .limit(limit)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(formatFirestoreError(error, "Unable to load noise history."))
+                    onError(buildFirestoreErrorMessage(error, "Unable to load noise history."))
                     return@addSnapshotListener
                 }
                 val readingsOldestFirst = snapshot?.documents.orEmpty()
                     .mapNotNull { document ->
-                        document.getDouble(Constants.FIELD_NOISE_LEVEL)?.toFloat()
+                        document.getDouble(AppConstants.FIELD_NOISE_LEVEL)?.toFloat()
                     }
                     .reversed()
                 onUpdate(readingsOldestFirst)
             }
     }
 
-    private fun parseDeviceLog(document: DocumentSnapshot): DeviceLog = DeviceLog(
+    private fun convertDocumentToDeviceLog(document: DocumentSnapshot): DeviceLog = DeviceLog(
         documentId = document.id,
-        logNumber = document.getLong(Constants.FIELD_LOG_NUMBER) ?: 0L,
-        status = document.getString(Constants.FIELD_STATUS) ?: "ONLINE",
-        noiseLevel = document.getDouble(Constants.FIELD_NOISE_LEVEL),
-        rawVolts = document.getDouble(Constants.FIELD_RAW_VOLTS),
-        connectedNetwork = document.getString(Constants.FIELD_CONNECTED_NETWORK) ?: "WiFi",
-        wifiRssi = document.getLong(Constants.FIELD_WIFI_RSSI) ?: 0L,
-        uptimeSeconds = document.getLong(Constants.FIELD_UPTIME_SECONDS) ?: 0L,
-        ipAddress = document.getString(Constants.FIELD_IP_ADDRESS) ?: "0.0.0.0",
-        mic1Db = document.getDouble(Constants.FIELD_MIC1_DB),
-        mic1Volts = document.getDouble(Constants.FIELD_MIC1_VOLTS),
-        mic1Status = document.getString(Constants.FIELD_MIC1_STATUS),
-        mic2Db = document.getDouble(Constants.FIELD_MIC2_DB),
-        mic2Volts = document.getDouble(Constants.FIELD_MIC2_VOLTS),
-        mic2Status = document.getString(Constants.FIELD_MIC2_STATUS),
-        combineMethod = document.getString(Constants.FIELD_COMBINE_METHOD)
+        logNumber = document.getLong(AppConstants.FIELD_LOG_NUMBER) ?: 0L,
+        status = document.getString(AppConstants.FIELD_STATUS) ?: "ONLINE",
+        noiseLevel = document.getDouble(AppConstants.FIELD_NOISE_LEVEL),
+        rawVolts = document.getDouble(AppConstants.FIELD_RAW_VOLTS),
+        sensorPin = document.getLong(AppConstants.FIELD_SENSOR_PIN),
+        connectedNetwork = document.getString(AppConstants.FIELD_CONNECTED_NETWORK) ?: "WiFi",
+        wifiRssi = document.getLong(AppConstants.FIELD_WIFI_RSSI) ?: 0L,
+        uptimeSeconds = document.getLong(AppConstants.FIELD_UPTIME_SECONDS) ?: 0L,
+        ipAddress = document.getString(AppConstants.FIELD_IP_ADDRESS) ?: "0.0.0.0"
     )
 
-    private fun formatFirestoreError(error: Exception, fallbackMessage: String): String {
+    private fun buildFirestoreErrorMessage(error: Exception, fallbackMessage: String): String {
         Log.e(TAG, fallbackMessage, error)
         val rawMessage = error.message.orEmpty()
         return when {

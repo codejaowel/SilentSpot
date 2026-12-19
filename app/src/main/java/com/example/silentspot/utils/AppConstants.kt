@@ -1,6 +1,6 @@
 package com.example.silentspot.utils
 
-object Constants {
+object AppConstants {
 
     // Collections
     const val COLLECTION_USERS = "users"
@@ -23,18 +23,11 @@ object Constants {
 
     const val FIELD_LOG_NUMBER = "logNumber"
     const val FIELD_RAW_VOLTS = "rawVolts"
+    const val FIELD_SENSOR_PIN = "sensorPin"
     const val FIELD_UPTIME_SECONDS = "uptimeSeconds"
     const val FIELD_CONNECTED_NETWORK = "connectedNetwork"
     const val FIELD_WIFI_RSSI = "wifiRssi"
     const val FIELD_IP_ADDRESS = "ipAddress"
-
-    const val FIELD_MIC1_DB = "mic1Db"
-    const val FIELD_MIC1_VOLTS = "mic1Volts"
-    const val FIELD_MIC1_STATUS = "mic1Status"
-    const val FIELD_MIC2_DB = "mic2Db"
-    const val FIELD_MIC2_VOLTS = "mic2Volts"
-    const val FIELD_MIC2_STATUS = "mic2Status"
-    const val FIELD_COMBINE_METHOD = "combineMethod"
 
     // Thresholds
     const val QUIET_MAX_DB = 60.0

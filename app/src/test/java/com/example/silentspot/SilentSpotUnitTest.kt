@@ -3,7 +3,7 @@ package com.example.silentspot
 import com.example.silentspot.data.model.DeviceLog
 import com.example.silentspot.data.model.StudySpace
 import com.example.silentspot.data.model.User
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 import com.example.silentspot.utils.NoiseLevelUtils
 import com.example.silentspot.utils.PasswordUtils
 import org.junit.Assert.assertEquals
@@ -13,34 +13,34 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ExampleUnitTest {
+class SilentSpotUnitTest {
 
     @Test
     fun testPasswordHashingAndVerification() {
         val rawPassword = "StudentPassword2026"
-        val hash = PasswordUtils.hash(rawPassword)
+        val hash = PasswordUtils.hashPasswordToSha256(rawPassword)
 
         assertTrue(hash.isNotEmpty())
         assertEquals(64, hash.length)
 
-        assertTrue(PasswordUtils.verify(rawPassword, hash))
-        assertFalse(PasswordUtils.verify("WrongPassword", hash))
-        assertTrue(PasswordUtils.verify("plainText123", "plainText123"))
+        assertTrue(PasswordUtils.verifyPasswordMatchesStored(rawPassword, hash))
+        assertFalse(PasswordUtils.verifyPasswordMatchesStored("WrongPassword", hash))
+        assertTrue(PasswordUtils.verifyPasswordMatchesStored("plainText123", "plainText123"))
     }
 
     @Test
     fun testNoiseLevelClassification() {
-        assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(25.0))
-        assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(55.0))
-        assertEquals(Constants.STATUS_QUIET, NoiseLevelUtils.classify(60.0))
+        assertEquals(AppConstants.STATUS_QUIET, NoiseLevelUtils.getNoiseStatusLabel(25.0))
+        assertEquals(AppConstants.STATUS_QUIET, NoiseLevelUtils.getNoiseStatusLabel(55.0))
+        assertEquals(AppConstants.STATUS_QUIET, NoiseLevelUtils.getNoiseStatusLabel(60.0))
 
-        assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(60.1))
-        assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(65.0))
-        assertEquals(Constants.STATUS_MODERATE, NoiseLevelUtils.classify(69.9))
+        assertEquals(AppConstants.STATUS_MODERATE, NoiseLevelUtils.getNoiseStatusLabel(60.1))
+        assertEquals(AppConstants.STATUS_MODERATE, NoiseLevelUtils.getNoiseStatusLabel(65.0))
+        assertEquals(AppConstants.STATUS_MODERATE, NoiseLevelUtils.getNoiseStatusLabel(69.9))
 
-        assertEquals(Constants.STATUS_NOISY, NoiseLevelUtils.classify(70.0))
-        assertEquals(Constants.STATUS_NOISY, NoiseLevelUtils.classify(70.1))
-        assertEquals(Constants.STATUS_NOISY, NoiseLevelUtils.classify(85.0))
+        assertEquals(AppConstants.STATUS_NOISY, NoiseLevelUtils.getNoiseStatusLabel(70.0))
+        assertEquals(AppConstants.STATUS_NOISY, NoiseLevelUtils.getNoiseStatusLabel(70.1))
+        assertEquals(AppConstants.STATUS_NOISY, NoiseLevelUtils.getNoiseStatusLabel(85.0))
     }
 
     @Test
@@ -52,44 +52,44 @@ class ExampleUnitTest {
             StudySpace(id = "4", name = "Library Main", noiseLevel = 45.0, isAvailable = true)
         )
 
-        val quietest = NoiseLevelUtils.findQuietest(spaces)
+        val quietest = NoiseLevelUtils.findQuietestAvailableSpace(spaces)
         assertNotNull(quietest)
         assertEquals("Quiet Pod", quietest?.name)
         assertEquals(32.5, quietest?.noiseLevel ?: 0.0, 0.01)
 
         val unavailableOnly = listOf(StudySpace(id = "5", isAvailable = false))
-        assertNull(NoiseLevelUtils.findQuietest(unavailableOnly))
+        assertNull(NoiseLevelUtils.findQuietestAvailableSpace(unavailableOnly))
     }
 
     @Test
     fun testCalculateAverageNoise() {
-        assertNull(NoiseLevelUtils.calculateAverageNoise(emptyList()))
+        assertNull(NoiseLevelUtils.calculateCampusAverageDb(emptyList()))
 
         val spaces = listOf(
             StudySpace(id = "1", noiseLevel = 40.0),
             StudySpace(id = "2", noiseLevel = 60.0),
             StudySpace(id = "3", noiseLevel = 80.0)
         )
-        val average = NoiseLevelUtils.calculateAverageNoise(spaces)
+        val average = NoiseLevelUtils.calculateCampusAverageDb(spaces)
         assertNotNull(average)
         assertEquals(60.0, average ?: 0.0, 0.01)
     }
 
     @Test
     fun testFormatDb() {
-        assertEquals("35", NoiseLevelUtils.formatDb(35.0))
-        assertEquals("35.5", NoiseLevelUtils.formatDb(35.5))
+        assertEquals("35", NoiseLevelUtils.formatDbToText(35.0))
+        assertEquals("35.5", NoiseLevelUtils.formatDbToText(35.5))
     }
 
     @Test
     fun testUserRoleAndAdminPrivileges() {
-        val student = User(email = "student@silentspot.edu", role = Constants.ROLE_STUDENT)
+        val student = User(email = "student@silentspot.edu", role = AppConstants.ROLE_STUDENT)
         assertFalse("Students must not have admin access", student.isAdmin)
 
         val defaultUser = User(email = "random@silentspot.edu")
         assertFalse("Default role must not have admin access", defaultUser.isAdmin)
 
-        val admin = User(email = "admin@silentspot.edu", role = Constants.ROLE_ADMIN)
+        val admin = User(email = "admin@silentspot.edu", role = AppConstants.ROLE_ADMIN)
         assertTrue("Admins must have admin access", admin.isAdmin)
 
         val upperCaseAdmin = User(email = "admin@silentspot.edu", role = "ADMIN")
@@ -107,22 +107,18 @@ class ExampleUnitTest {
             uptimeSeconds = 120,
             ipAddress = "192.168.1.50"
         )
-        assertFalse(legacyLog.hasDualMicData)
         assertEquals(
             "[log_10] ONLINE | 42.3 dB | CampusWiFi (-55dBm) | Uptime: 120s | IP: 192.168.1.50",
-            legacyLog.toConsoleLine()
+            legacyLog.formatLogLineForConsole()
         )
 
-        val dualMicLog = legacyLog.copy(
+        val channelLog = legacyLog.copy(
             documentId = "log_11",
-            mic1Db = 41.0,
-            mic1Status = "QUIET",
-            mic2Db = 43.4,
-            mic2Status = "QUIET",
-            combineMethod = "ENERGY_AVG"
+            status = "QUIET",
+            sensorPin = 35L,
+            rawVolts = 0.0312
         )
-        assertTrue(dualMicLog.hasDualMicData)
-        assertTrue(dualMicLog.toConsoleLine().contains("M1:41.0dB(QUIET)"))
-        assertTrue(dualMicLog.toConsoleLine().contains("M2:43.4dB(QUIET)"))
+        assertTrue(channelLog.formatLogLineForConsole().contains("GPIO 35"))
+        assertTrue(channelLog.formatLogLineForConsole().contains("Vpp: 0.031V"))
     }
 }

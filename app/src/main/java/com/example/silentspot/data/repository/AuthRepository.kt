@@ -5,7 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.example.silentspot.data.model.User
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 import com.example.silentspot.utils.PasswordUtils
 import com.example.silentspot.utils.SessionManager
 import com.google.firebase.Timestamp
@@ -19,16 +19,17 @@ object AuthRepository {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val usersCollection
-        get() = FirebaseFirestore.getInstance().collection(Constants.COLLECTION_USERS)
+        get() = FirebaseFirestore.getInstance().collection(AppConstants.COLLECTION_USERS)
 
-    fun currentUser(context: Context): User? = SessionManager(context).getUser()
+    // Session
+    fun getSavedUserFromSession(context: Context): User? = SessionManager(context).getUserFromPrefs()
 
-    fun isLoggedIn(context: Context): Boolean = SessionManager(context).isLoggedIn()
+    fun hasActiveUserSession(context: Context): Boolean = SessionManager(context).isUserLoggedInPrefs()
 
-    fun signOut(context: Context) = SessionManager(context).clear()
+    fun clearUserSession(context: Context) = SessionManager(context).clearUserPrefs()
 
-    // Sign in
-    fun signIn(
+    // Firebase sign in
+    fun signInUserWithFirestore(
         context: Context,
         email: String,
         password: String,
@@ -38,14 +39,14 @@ object AuthRepository {
         val guard = RequestTimeoutGuard(onError)
         val normalizedEmail = email.trim()
 
-        usersCollection.whereEqualTo(Constants.FIELD_EMAIL, normalizedEmail).get()
+        usersCollection.whereEqualTo(AppConstants.FIELD_EMAIL, normalizedEmail).get()
             .addOnSuccessListener { querySnapshot ->
                 if (!guard.tryFinish()) return@addOnSuccessListener
 
                 val matchedUser = querySnapshot.documents
                     .firstOrNull { document ->
-                        val storedPassword = document.getString(Constants.FIELD_PASSWORD).orEmpty()
-                        PasswordUtils.verify(password, storedPassword)
+                        val storedPassword = document.getString(AppConstants.FIELD_PASSWORD).orEmpty()
+                        PasswordUtils.verifyPasswordMatchesStored(password, storedPassword)
                     }
                     ?.let { document ->
                         document.toObject(User::class.java)?.copy(uid = document.id)
@@ -54,32 +55,32 @@ object AuthRepository {
                 if (matchedUser == null) {
                     onError("Invalid email or password. Please try again.")
                 } else {
-                    SessionManager(context).save(matchedUser)
+                    SessionManager(context).saveUserToPrefs(matchedUser)
                     onSuccess(matchedUser)
                 }
             }
             .addOnFailureListener { exception ->
                 if (!guard.tryFinish()) return@addOnFailureListener
-                onError(formatErrorMessage(exception))
+                onError(buildAuthErrorMessage(exception))
             }
     }
 
-    // Register
-    fun register(
+    // Firebase register
+    fun registerUserInFirestore(
         context: Context,
         firstName: String,
         middleName: String,
         lastName: String,
         email: String,
         password: String,
-        role: String = defaultRoleForEmail(email),
+        role: String = determineRoleFromEmail(email),
         onSuccess: (User) -> Unit,
         onError: (String) -> Unit
     ) {
         val guard = RequestTimeoutGuard(onError)
         val normalizedEmail = email.trim()
 
-        usersCollection.whereEqualTo(Constants.FIELD_EMAIL, normalizedEmail).get()
+        usersCollection.whereEqualTo(AppConstants.FIELD_EMAIL, normalizedEmail).get()
             .addOnSuccessListener { existingUsers ->
                 if (guard.isFinished) return@addOnSuccessListener
 
@@ -90,7 +91,7 @@ object AuthRepository {
                     return@addOnSuccessListener
                 }
 
-                createUserDocument(
+                saveNewUserToFirestore(
                     context = context,
                     guard = guard,
                     firstName = firstName.trim(),
@@ -105,11 +106,11 @@ object AuthRepository {
             }
             .addOnFailureListener { exception ->
                 if (!guard.tryFinish()) return@addOnFailureListener
-                onError(formatErrorMessage(exception))
+                onError(buildAuthErrorMessage(exception))
             }
     }
 
-    private fun createUserDocument(
+    private fun saveNewUserToFirestore(
         context: Context,
         guard: RequestTimeoutGuard,
         firstName: String,
@@ -133,7 +134,7 @@ object AuthRepository {
             lastName = lastName,
             fullName = combinedFullName,
             email = email,
-            password = PasswordUtils.hash(password),
+            password = PasswordUtils.hashPasswordToSha256(password),
             role = role,
             createdAt = Timestamp.now()
         )
@@ -141,25 +142,25 @@ object AuthRepository {
         documentRef.set(newUser)
             .addOnSuccessListener {
                 if (!guard.tryFinish()) return@addOnSuccessListener
-                SessionManager(context).save(newUser)
+                SessionManager(context).saveUserToPrefs(newUser)
                 onSuccess(newUser)
             }
             .addOnFailureListener { exception ->
                 if (!guard.tryFinish()) return@addOnFailureListener
-                onError(formatErrorMessage(exception))
+                onError(buildAuthErrorMessage(exception))
             }
     }
 
-    // Profile
-    fun fetchProfile(context: Context, onResult: (User?) -> Unit) {
+    // Firebase profile
+    fun refreshUserProfileFromFirestore(context: Context, onResult: (User?) -> Unit) {
         val session = SessionManager(context)
-        val cachedUser = session.getUser() ?: return onResult(null)
+        val cachedUser = session.getUserFromPrefs() ?: return onResult(null)
 
         usersCollection.document(cachedUser.uid).get()
             .addOnSuccessListener { document ->
                 val freshUser = document.toObject(User::class.java)?.copy(uid = document.id)
                 if (freshUser != null) {
-                    session.save(freshUser)
+                    session.saveUserToPrefs(freshUser)
                     onResult(freshUser)
                 } else {
                     onResult(cachedUser)
@@ -171,14 +172,14 @@ object AuthRepository {
             }
     }
 
-    private fun defaultRoleForEmail(email: String): String =
-        if (email.contains(Constants.ROLE_ADMIN, ignoreCase = true)) {
-            Constants.ROLE_ADMIN
+    private fun determineRoleFromEmail(email: String): String =
+        if (email.contains(AppConstants.ROLE_ADMIN, ignoreCase = true)) {
+            AppConstants.ROLE_ADMIN
         } else {
-            Constants.ROLE_STUDENT
+            AppConstants.ROLE_STUDENT
         }
 
-    private fun formatErrorMessage(exception: Exception): String {
+    private fun buildAuthErrorMessage(exception: Exception): String {
         Log.e(TAG, "Firestore authentication error", exception)
         val rawMessage = exception.message.orEmpty()
         return when {
@@ -204,7 +205,7 @@ object AuthRepository {
         }
 
         init {
-            mainHandler.postDelayed(timeoutRunnable, Constants.NETWORK_TIMEOUT_MS)
+            mainHandler.postDelayed(timeoutRunnable, AppConstants.NETWORK_TIMEOUT_MS)
         }
 
         fun tryFinish(): Boolean {

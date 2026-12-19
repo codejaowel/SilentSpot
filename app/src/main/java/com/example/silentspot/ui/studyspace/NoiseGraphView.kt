@@ -66,7 +66,7 @@ class NoiseGraphView @JvmOverloads constructor(
     private val linePath = Path()
     private val fillPath = Path()
 
-    fun setData(values: List<Float>, threshold: Int) {
+    fun updateWaveformData(values: List<Float>, threshold: Int) {
         decibelReadings = values
         thresholdDecibels = threshold.toFloat()
         invalidate()
@@ -93,7 +93,7 @@ class NoiseGraphView @JvmOverloads constructor(
         val chartBottom = height - chartBottomPadding
         if (chartRight <= chartLeft || chartBottom <= chartTop) return
 
-        fun mapDbToY(decibels: Float): Float {
+        fun convertDbToChartY(decibels: Float): Float {
             val clamped = decibels.coerceIn(minGraphDb, maxGraphDb)
             val normalized = (clamped - minGraphDb) / (maxGraphDb - minGraphDb)
             return chartBottom - normalized * (chartBottom - chartTop)
@@ -101,11 +101,11 @@ class NoiseGraphView @JvmOverloads constructor(
 
         // Grid & threshold
         for (gridDb in listOf(40f, 60f, 80f, 100f)) {
-            val gridY = mapDbToY(gridDb)
+            val gridY = convertDbToChartY(gridDb)
             canvas.drawLine(chartLeft, gridY, chartRight, gridY, gridPaint)
             canvas.drawText(gridDb.toInt().toString(), 0f, gridY + 4 * density, labelPaint)
         }
-        val thresholdY = mapDbToY(thresholdDecibels)
+        val thresholdY = convertDbToChartY(thresholdDecibels)
         canvas.drawLine(chartLeft, thresholdY, chartRight, thresholdY, thresholdPaint)
 
         // Waveform
@@ -115,7 +115,7 @@ class NoiseGraphView @JvmOverloads constructor(
         }
 
         if (decibelReadings.size == 1) {
-            val singleY = mapDbToY(decibelReadings.first())
+            val singleY = convertDbToChartY(decibelReadings.first())
             canvas.drawCircle(chartLeft + 8 * density, singleY, 4 * density, dotPaint)
             canvas.drawText("Collecting more readings...", chartLeft + 20 * density, (chartTop + chartBottom) / 2, labelPaint)
             return
@@ -128,7 +128,7 @@ class NoiseGraphView @JvmOverloads constructor(
 
         decibelReadings.forEachIndexed { index, readingDb ->
             val pointX = chartLeft + index * stepWidth
-            val pointY = mapDbToY(readingDb)
+            val pointY = convertDbToChartY(readingDb)
             if (index == 0) linePath.moveTo(pointX, pointY) else linePath.lineTo(pointX, pointY)
             lastX = pointX
             lastY = pointY

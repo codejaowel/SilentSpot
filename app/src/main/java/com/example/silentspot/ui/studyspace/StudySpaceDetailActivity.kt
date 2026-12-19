@@ -11,11 +11,11 @@ import com.example.silentspot.data.model.DeviceLog
 import com.example.silentspot.data.model.StudySpace
 import com.example.silentspot.data.repository.StudySpaceRepository
 import com.example.silentspot.databinding.ActivityStudySpaceDetailBinding
-import com.example.silentspot.utils.Constants
+import com.example.silentspot.utils.AppConstants
 import com.example.silentspot.utils.NoiseLevelUtils
-import com.example.silentspot.utils.NoiseLevelUtils.applyStatus
+import com.example.silentspot.utils.NoiseLevelUtils.applyNoiseStatusToBadge
 import com.example.silentspot.utils.SessionManager
-import com.example.silentspot.utils.toast
+import com.example.silentspot.utils.showShortToast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.firebase.firestore.ListenerRegistration
 import java.util.Locale
@@ -31,9 +31,9 @@ class StudySpaceDetailActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         // Admin gate
-        val currentUser = SessionManager(this).getUser()
+        val currentUser = SessionManager(this).getUserFromPrefs()
         if (currentUser == null || !currentUser.isAdmin) {
-            toast("Access denied: Space details and hardware logs are restricted to Administrators.")
+            showShortToast("Access denied: Space details and hardware logs are restricted to Administrators.")
             finish()
             return
         }
@@ -44,19 +44,19 @@ class StudySpaceDetailActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbarDetail)
         binding.toolbarDetail.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
-        val space = readSpaceFromIntent()
+        val space = getStudySpaceFromIntent()
         if (space == null) {
-            toast("Study space details are unavailable.")
+            showShortToast("Study space details are unavailable.")
             finish()
             return
         }
 
         currentSpace = space
-        bindSpaceDetails(space)
+        renderSpaceDetailsHeader(space)
 
-        val deviceId = space.resolvedDeviceId()
-        startListeningToDeviceLogs(deviceId)
-        startListeningToNoiseHistory(deviceId, space)
+        val deviceId = space.getAssignedDeviceIdOrDefault()
+        subscribeToHardwareLogs(deviceId)
+        subscribeToDetailNoiseGraph(deviceId, space)
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
@@ -66,190 +66,134 @@ class StudySpaceDetailActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return if (item.itemId == R.id.action_delete_space) {
-            confirmDeleteSpace()
+            confirmAndDeleteSpaceFromDetail()
             true
         } else {
             super.onOptionsItemSelected(item)
         }
     }
 
+    // Space details
     @Suppress("DEPRECATION")
-    private fun readSpaceFromIntent(): StudySpace? =
+    private fun getStudySpaceFromIntent(): StudySpace? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Constants.EXTRA_STUDY_SPACE, StudySpace::class.java)
+            intent.getParcelableExtra(AppConstants.EXTRA_STUDY_SPACE, StudySpace::class.java)
         } else {
-            intent.getParcelableExtra(Constants.EXTRA_STUDY_SPACE)
+            intent.getParcelableExtra(AppConstants.EXTRA_STUDY_SPACE)
         }
 
-    private fun bindSpaceDetails(space: StudySpace) = with(binding) {
-        val deviceId = space.resolvedDeviceId()
+    private fun renderSpaceDetailsHeader(space: StudySpace) = with(binding) {
+        val deviceId = space.getAssignedDeviceIdOrDefault()
 
         tvDetailSpaceName.text = space.name
         tvDetailLocation.text = space.location.ifEmpty { "Campus Area" }
-        tvDetailDb.text = NoiseLevelUtils.formatDb(space.noiseLevel)
+        tvDetailDb.text = NoiseLevelUtils.formatDbToText(space.noiseLevel)
 
-        val status = tvDetailStatus.applyStatus(space.noiseLevel)
-        progressNoiseLevel.progress = NoiseLevelUtils.progress(space.noiseLevel, space.threshold)
-        progressNoiseLevel.setIndicatorColor(resolveColor(NoiseLevelUtils.statusColor(status)))
+        val status = tvDetailStatus.applyNoiseStatusToBadge(space.noiseLevel)
+        progressNoiseLevel.progress = NoiseLevelUtils.calculateNoiseProgressPercent(space.noiseLevel, space.threshold)
+        progressNoiseLevel.setIndicatorColor(getThemeColorInt(NoiseLevelUtils.getStatusColorRes(status)))
 
         tvDetailThresholdLabel.text = getString(R.string.label_threshold, space.threshold)
         tvDetailDeviceId.text = deviceId
-        tvDetailLastUpdated.text = NoiseLevelUtils.formatTimestamp(space.lastUpdated)
+        tvDetailLastUpdated.text = NoiseLevelUtils.formatTimestampToReadableTime(space.lastUpdated)
 
         tvDetailAvailability.setText(if (space.isAvailable) R.string.label_available else R.string.label_unavailable)
         tvDetailAvailability.setTextColor(
-            resolveColor(if (space.isAvailable) R.color.colorQuiet else R.color.colorNoisy)
+            getThemeColorInt(if (space.isAvailable) R.color.colorQuiet else R.color.colorNoisy)
         )
 
         tvDeviceAreaInfo.text = "Device ID: $deviceId | Area: ${space.name}"
     }
 
-    // Hardware logs & dual-mic diagnostics
-    private fun startListeningToDeviceLogs(deviceId: String) {
-        logsListener = StudySpaceRepository.listenToDeviceLogs(
+    // Hardware logs & sensor diagnostics
+    private fun subscribeToHardwareLogs(deviceId: String) {
+        logsListener = StudySpaceRepository.observeDeviceLogsFromFirestore(
             deviceId = deviceId,
             onUpdate = { deviceLogs ->
-                if (isFinishing || isDestroyed) return@listenToDeviceLogs
-                updateDualMicrophoneDiagnostics(deviceLogs.firstOrNull())
+                if (isFinishing || isDestroyed) return@observeDeviceLogsFromFirestore
+                renderSensorDiagnosticsCard(deviceLogs.firstOrNull())
                 binding.tvDeviceLogsConsole.text = if (deviceLogs.isEmpty()) {
                     "Waiting for incoming logs from $deviceId..."
                 } else {
-                    deviceLogs.joinToString("\n") { it.toConsoleLine() }
+                    deviceLogs.joinToString("\n") { it.formatLogLineForConsole() }
                 }
             },
             onError = { errorMessage ->
-                if (isFinishing || isDestroyed) return@listenToDeviceLogs
-                updateDualMicrophoneDiagnostics(null)
+                if (isFinishing || isDestroyed) return@observeDeviceLogsFromFirestore
+                renderSensorDiagnosticsCard(null)
                 binding.tvDeviceLogsConsole.text = "Error reading logs: $errorMessage"
             }
         )
     }
 
-    private fun updateDualMicrophoneDiagnostics(latestLog: DeviceLog?) = with(binding) {
+    private fun renderSensorDiagnosticsCard(latestLog: DeviceLog?) = with(binding) {
         if (latestLog == null) {
-            tvDualMicCombineMode.text = "Waiting for telemetry"
-            tvDualMicCombineMode.setTextColor(resolveColor(R.color.colorTextMuted))
-            resetMicCard(tvMic1Reading, tvMic1Voltage, tvMic1Status)
-            resetMicCard(tvMic2Reading, tvMic2Voltage, tvMic2Status)
+            tvSensorPin.text = "GPIO --"
+            tvSensorReading.text = "-- dB"
+            tvSensorVoltage.text = "Vpp: -- V"
+            tvSensorStatus.text = "WAITING"
+            tvSensorStatus.setBackgroundResource(R.drawable.bg_bento_subtle)
+            tvSensorStatus.setTextColor(getThemeColorInt(R.color.colorTextMuted))
             return@with
         }
 
-        if (!latestLog.hasDualMicData) {
-            tvDualMicCombineMode.text = "Single-Mic Legacy Mode"
-            tvDualMicCombineMode.setTextColor(resolveColor(R.color.colorModerate))
-            tvMic1Reading.text = latestLog.noiseLevel?.let { String.format(Locale.US, "%.1f dB", it) } ?: "-- dB"
-            tvMic1Voltage.text = latestLog.rawVolts?.let { String.format(Locale.US, "Vpp: %.4f V", it) } ?: "Vpp: -- V"
-            tvMic1Status.text = "Status: ACTIVE"
-            tvMic1Status.setTextColor(resolveColor(R.color.colorQuiet))
-
-            tvMic2Reading.text = "-- dB"
-            tvMic2Voltage.text = "Not reported"
-            tvMic2Status.text = "Status: N/A"
-            tvMic2Status.setTextColor(resolveColor(R.color.colorTextMuted))
-            return@with
-        }
-
-        tvDualMicCombineMode.text = formatCombineMethodLabel(latestLog.combineMethod)
-        tvDualMicCombineMode.setTextColor(
-            resolveColor(
-                if (latestLog.combineMethod == "ENERGY_AVG") R.color.colorQuiet else R.color.colorModerate
-            )
-        )
-
-        bindSingleMicCard(
-            readingView = tvMic1Reading,
-            voltageView = tvMic1Voltage,
-            statusView = tvMic1Status,
-            decibels = latestLog.mic1Db,
-            volts = latestLog.mic1Volts,
-            micStatus = latestLog.mic1Status
-        )
-        bindSingleMicCard(
-            readingView = tvMic2Reading,
-            voltageView = tvMic2Voltage,
-            statusView = tvMic2Status,
-            decibels = latestLog.mic2Db,
-            volts = latestLog.mic2Volts,
-            micStatus = latestLog.mic2Status
-        )
-    }
-
-    private fun bindSingleMicCard(
-        readingView: android.widget.TextView,
-        voltageView: android.widget.TextView,
-        statusView: android.widget.TextView,
-        decibels: Double?,
-        volts: Double?,
-        micStatus: String?
-    ) {
-        val statusText = micStatus ?: "UNKNOWN"
-        val isDisconnected = statusText.equals("DISCONNECTED", ignoreCase = true)
-
-        readingView.text = if (isDisconnected || decibels == null) {
+        val isDisconnected = latestLog.status.equals("DISCONNECTED", ignoreCase = true)
+        tvSensorPin.text = latestLog.sensorPin?.let { "GPIO $it" } ?: "GPIO --"
+        tvSensorReading.text = if (isDisconnected || latestLog.noiseLevel == null) {
             "-- dB"
         } else {
-            String.format(Locale.US, "%.1f dB", decibels)
+            String.format(Locale.US, "%.1f dB", latestLog.noiseLevel)
         }
-        voltageView.text = volts?.let { String.format(Locale.US, "Vpp: %.4f V", it) } ?: "Vpp: -- V"
-        statusView.text = "Status: $statusText"
-        statusView.setTextColor(
-            resolveColor(if (isDisconnected || statusText == "UNKNOWN") R.color.colorNoisy else R.color.colorQuiet)
-        )
-    }
+        tvSensorVoltage.text = latestLog.rawVolts?.let { String.format(Locale.US, "Vpp: %.4f V", it) } ?: "Vpp: -- V"
 
-    private fun resetMicCard(
-        readingView: android.widget.TextView,
-        voltageView: android.widget.TextView,
-        statusView: android.widget.TextView
-    ) {
-        readingView.text = "-- dB"
-        voltageView.text = "Vpp: -- V"
-        statusView.text = "Status: --"
-        statusView.setTextColor(resolveColor(R.color.colorTextMuted))
-    }
-
-    private fun formatCombineMethodLabel(combineMethod: String?): String = when (combineMethod) {
-        "ENERGY_AVG" -> "Combined: Acoustic Energy Avg"
-        "MIC1_ONLY" -> "Fallback: Mic 1 Only"
-        "MIC2_ONLY" -> "Fallback: Mic 2 Only"
-        "NONE" -> "Sensors Disconnected"
-        else -> combineMethod ?: "Dual-Mic Active"
+        if (isDisconnected) {
+            tvSensorStatus.text = "DISCONNECTED"
+            tvSensorStatus.setBackgroundResource(R.drawable.bg_status_noisy)
+            tvSensorStatus.setTextColor(getThemeColorInt(R.color.colorNoisy))
+        } else if (latestLog.noiseLevel != null) {
+            tvSensorStatus.applyNoiseStatusToBadge(latestLog.noiseLevel)
+        } else {
+            tvSensorStatus.text = latestLog.status
+            tvSensorStatus.setBackgroundResource(R.drawable.bg_status_quiet)
+            tvSensorStatus.setTextColor(getThemeColorInt(R.color.colorQuiet))
+        }
     }
 
     // Noise history
-    private fun startListeningToNoiseHistory(deviceId: String, space: StudySpace) {
-        historyListener = StudySpaceRepository.listenToNoiseHistory(
+    private fun subscribeToDetailNoiseGraph(deviceId: String, space: StudySpace) {
+        historyListener = StudySpaceRepository.observeNoiseHistoryFromFirestore(
             deviceId = deviceId,
             onUpdate = { readings ->
-                if (isFinishing || isDestroyed) return@listenToNoiseHistory
-                binding.noiseGraph.setData(readings, space.threshold)
+                if (isFinishing || isDestroyed) return@observeNoiseHistoryFromFirestore
+                binding.noiseGraph.updateWaveformData(readings, space.threshold)
                 readings.lastOrNull()?.let { latestDb ->
-                    bindSpaceDetails(space.copy(noiseLevel = latestDb.toDouble()))
+                    renderSpaceDetailsHeader(space.copy(noiseLevel = latestDb.toDouble()))
                 }
             },
             onError = { errorMessage ->
-                if (isFinishing || isDestroyed) return@listenToNoiseHistory
+                if (isFinishing || isDestroyed) return@observeNoiseHistoryFromFirestore
                 binding.tvGraphCaption.text = "Error reading history: $errorMessage"
             }
         )
     }
 
-    private fun confirmDeleteSpace() {
+    // Delete space
+    private fun confirmAndDeleteSpaceFromDetail() {
         val targetSpace = currentSpace ?: return
         MaterialAlertDialogBuilder(this)
             .setTitle("Delete Study Space?")
             .setMessage("Are you sure you want to permanently delete '${targetSpace.name}' (${targetSpace.location}) and its sensor mappings?")
             .setPositiveButton("Delete") { _, _ ->
-                StudySpaceRepository.deleteStudySpace(
+                StudySpaceRepository.deleteStudySpaceFromFirestore(
                     spaceId = targetSpace.id,
                     onSuccess = {
-                        if (isFinishing || isDestroyed) return@deleteStudySpace
-                        toast("Deleted study space '${targetSpace.name}'")
+                        if (isFinishing || isDestroyed) return@deleteStudySpaceFromFirestore
+                        showShortToast("Deleted study space '${targetSpace.name}'")
                         finish()
                     },
                     onError = { errorMessage ->
-                        if (isFinishing || isDestroyed) return@deleteStudySpace
-                        toast("Failed to delete space: $errorMessage")
+                        if (isFinishing || isDestroyed) return@deleteStudySpaceFromFirestore
+                        showShortToast("Failed to delete space: $errorMessage")
                     }
                 )
             }
@@ -257,7 +201,7 @@ class StudySpaceDetailActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun resolveColor(colorResId: Int): Int = ContextCompat.getColor(this, colorResId)
+    private fun getThemeColorInt(colorResId: Int): Int = ContextCompat.getColor(this, colorResId)
 
     override fun onDestroy() {
         logsListener?.remove()
