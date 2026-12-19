@@ -8,8 +8,8 @@
 const char* WIFI_SSID     = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
-const char* PROJECT_ID    = "silentspot-e15ee";
-const char* API_KEY       = "AIzaSyBddLws6B4ZPE-W7Gea8YQeh792pzjKEi8";
+const char* PROJECT_ID    = "silentspot-ba41e";
+const char* API_KEY       = "AIzaSyBe5lu7O9qGffmSI52AncggCZL_5sCQfQo";
 
 const char* DEVICE_1_ID   = "esp32_sensor_01";
 const char* DEVICE_2_ID   = "esp32_sensor_02";

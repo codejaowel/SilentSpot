@@ -44,6 +44,11 @@
             android:exported="false"
             android:parentActivityName=".ui.dashboard.DashboardActivity" />
 
+        <activity
+            android:name=".ui.admin.UserManagementActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.dashboard.DashboardActivity" />
+
     </application>
 
 </manifest>

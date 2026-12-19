@@ -14,6 +14,7 @@ import com.example.silentspot.data.repository.AuthRepository
 import com.example.silentspot.data.repository.StudySpaceRepository
 import com.example.silentspot.databinding.ActivityDashboardBinding
 import com.example.silentspot.databinding.DialogAddStudySpaceBinding
+import com.example.silentspot.ui.admin.UserManagementActivity
 import com.example.silentspot.ui.auth.LoginActivity
 import com.example.silentspot.ui.studyspace.StudySpaceDetailActivity
 import com.example.silentspot.utils.AppConstants
@@ -33,6 +34,7 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var binding: ActivityDashboardBinding
     private var studySpacesListener: ListenerRegistration? = null
     private var noiseHistoryListener: ListenerRegistration? = null
+    private var usersListener: ListenerRegistration? = null
 
     private var currentSpaces: List<StudySpace> = emptyList()
     private var selectedSpace: StudySpace? = null
@@ -52,6 +54,9 @@ class DashboardActivity : AppCompatActivity() {
         binding.swipeRefreshDashboard.setOnRefreshListener { subscribeToLiveStudySpaces() }
 
         // Admin actions
+        binding.btnManageUsers.setOnClickListener {
+            startActivity(Intent(this, UserManagementActivity::class.java))
+        }
         binding.btnAddStudySpace.setOnClickListener { openAddStudySpaceDialog() }
         binding.btnDeleteSelectedSpace.setOnClickListener { confirmAndDeleteSelectedSpace() }
 
@@ -66,6 +71,12 @@ class DashboardActivity : AppCompatActivity() {
 
         AuthRepository.refreshUserProfileFromFirestore(this) { freshUser ->
             if (isFinishing || isDestroyed) return@refreshUserProfileFromFirestore
+            if (freshUser != null && !freshUser.isApproved) {
+                AuthRepository.clearUserSession(this)
+                showShortToast("Your account is no longer approved to access SilentSpot.")
+                openActivityAndClearBackstack(LoginActivity::class.java)
+                return@refreshUserProfileFromFirestore
+            }
             updateRoleBasedDashboardUi(freshUser)
         }
     }
@@ -82,6 +93,28 @@ class DashboardActivity : AppCompatActivity() {
         binding.btnViewRoomDetails.setVisibleOrGone(isAdminUser)
         binding.btnDeleteSelectedSpace.setVisibleOrGone(isAdminUser && selectedSpace != null)
         binding.tvSelectedRoomDevice.setVisibleOrGone(isAdminUser)
+
+        if (isAdminUser) {
+            subscribeToPendingUsersCount()
+        } else {
+            usersListener?.remove()
+            usersListener = null
+        }
+    }
+
+    private fun subscribeToPendingUsersCount() {
+        if (usersListener != null) return
+        usersListener = AuthRepository.observeUsersFromFirestore(
+            onUpdate = { users ->
+                if (isFinishing || isDestroyed) return@observeUsersFromFirestore
+                val pendingCount = users.count { it.isPendingApproval }
+                binding.btnManageUsers.text = if (pendingCount > 0) "Users ($pendingCount)" else "Users"
+            },
+            onError = {
+                if (isFinishing || isDestroyed) return@observeUsersFromFirestore
+                binding.btnManageUsers.text = "Users"
+            }
+        )
     }
 
     // Campus overview
@@ -401,6 +434,7 @@ class DashboardActivity : AppCompatActivity() {
             .setPositiveButton(R.string.btn_confirm) { _, _ ->
                 noiseHistoryListener?.remove()
                 studySpacesListener?.remove()
+                usersListener?.remove()
                 AuthRepository.clearUserSession(this)
                 openActivityAndClearBackstack(LoginActivity::class.java)
             }
@@ -411,6 +445,7 @@ class DashboardActivity : AppCompatActivity() {
     override fun onDestroy() {
         noiseHistoryListener?.remove()
         studySpacesListener?.remove()
+        usersListener?.remove()
         activeListeningDeviceId = null
         super.onDestroy()
     }

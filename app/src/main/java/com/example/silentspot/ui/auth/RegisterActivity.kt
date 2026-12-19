@@ -13,6 +13,7 @@ import com.example.silentspot.utils.isValidEmailFormat
 import com.example.silentspot.utils.openActivityAndClearBackstack
 import com.example.silentspot.utils.setVisibleOrGone
 import com.example.silentspot.utils.showShortToast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class RegisterActivity : AppCompatActivity() {
 
@@ -85,10 +86,20 @@ class RegisterActivity : AppCompatActivity() {
             lastName = lastName,
             email = email,
             password = password,
-            onSuccess = {
+            onSuccess = { createdUser ->
                 if (isFinishing || isDestroyed) return@registerUserInFirestore
-                showShortToast(getString(R.string.msg_register_success))
-                openActivityAndClearBackstack(DashboardActivity::class.java)
+                if (createdUser.isApproved) {
+                    showShortToast(getString(R.string.msg_register_success))
+                    openActivityAndClearBackstack(DashboardActivity::class.java)
+                } else {
+                    showRegisterLoadingState(false)
+                    MaterialAlertDialogBuilder(this@RegisterActivity)
+                        .setTitle(R.string.title_registration_pending)
+                        .setMessage(R.string.msg_registration_pending)
+                        .setCancelable(false)
+                        .setPositiveButton("OK") { _, _ -> finish() }
+                        .show()
+                }
             },
             onError = { errorMessage ->
                 if (isFinishing || isDestroyed) return@registerUserInFirestore

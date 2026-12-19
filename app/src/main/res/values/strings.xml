@@ -41,5 +41,12 @@
     <string name="btn_confirm">Confirm</string>
     <string name="btn_cancel">Cancel</string>
     <string name="msg_register_success">Account created! Welcome to SilentSpot.</string>
+    <string name="title_registration_pending">Account Pending Approval</string>
+    <string name="msg_registration_pending">Your account was created and is awaiting administrator confirmation. You can sign in once approved.</string>
+
+    <!-- User Management -->
+    <string name="title_user_management">User Management</string>
+    <string name="subtitle_user_management">Confirm or manage registered accounts</string>
+    <string name="msg_no_users_found">No accounts match this filter.</string>
 
 </resources>

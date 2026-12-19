@@ -18,8 +18,8 @@ const int           SAMPLE_PASSES          = 2;
 const unsigned long LOG_INTERVAL_MS        = 500;
 const unsigned long PAIR_CHECK_INTERVAL_MS = 3000;
 
-const char* FIREBASE_PROJECT_ID = "silentspot-e15ee";
-const char* FIREBASE_API_KEY    = "AIzaSyBddLws6B4ZPE-W7Gea8YQeh792pzjKEi8";
+const char* FIREBASE_PROJECT_ID = "silentspot-ba41e";
+const char* FIREBASE_API_KEY    = "AIzaSyBe5lu7O9qGffmSI52AncggCZL_5sCQfQo";
 
 // Calibration
 const double DB_VREF                 = 0.005;

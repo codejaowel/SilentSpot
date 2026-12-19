@@ -138,34 +138,59 @@
                     android:id="@+id/layoutAdminControls"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:orientation="vertical"
                     android:paddingHorizontal="16dp"
                     android:paddingTop="14dp"
                     android:visibility="gone">
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:fontFamily="sans-serif-medium"
                         android:letterSpacing="0.05"
                         android:text="MANAGEMENT"
                         android:textColor="@color/colorPrimary"
                         android:textSize="11sp" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnAddStudySpace"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Add Space / Device"
-                        android:textColor="@color/colorPrimary"
-                        android:textSize="12sp"
-                        app:backgroundTint="@color/colorPrimaryLight"
-                        app:cornerRadius="14dp"
-                        app:icon="@drawable/ic_add"
-                        app:iconTint="@color/colorPrimary" />
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnManageUsers"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:maxLines="1"
+                            android:text="Users"
+                            android:textColor="@color/colorPrimary"
+                            android:textSize="12sp"
+                            app:backgroundTint="@color/colorPrimaryLight"
+                            app:cornerRadius="14dp"
+                            app:icon="@drawable/ic_user"
+                            app:iconTint="@color/colorPrimary" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddStudySpace"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:maxLines="1"
+                            android:text="Add Space"
+                            android:textColor="@color/colorPrimary"
+                            android:textSize="12sp"
+                            app:backgroundTint="@color/colorPrimaryLight"
+                            app:cornerRadius="14dp"
+                            app:icon="@drawable/ic_add"
+                            app:iconTint="@color/colorPrimary" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 

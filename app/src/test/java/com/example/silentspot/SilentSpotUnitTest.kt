@@ -121,4 +121,40 @@ class SilentSpotUnitTest {
         assertTrue(channelLog.formatLogLineForConsole().contains("GPIO 35"))
         assertTrue(channelLog.formatLogLineForConsole().contains("Vpp: 0.031V"))
     }
+
+    @Test
+    fun testUserApprovalStatesAndDisplayName() {
+        val pendingStudent = User(
+            firstName = "Jane",
+            lastName = "Doe",
+            email = "jane@silentspot.edu",
+            role = AppConstants.ROLE_STUDENT,
+            approvalStatus = AppConstants.APPROVAL_PENDING
+        )
+        assertTrue(pendingStudent.isPendingApproval)
+        assertFalse(pendingStudent.isApproved)
+        assertFalse(pendingStudent.isRejected)
+        assertEquals("Jane Doe", pendingStudent.getDisplayFullName())
+
+        val approvedStudent = pendingStudent.copy(approvalStatus = AppConstants.APPROVAL_APPROVED)
+        assertTrue(approvedStudent.isApproved)
+        assertFalse(approvedStudent.isPendingApproval)
+        assertFalse(approvedStudent.isRejected)
+
+        val rejectedStudent = pendingStudent.copy(approvalStatus = AppConstants.APPROVAL_REJECTED)
+        assertTrue(rejectedStudent.isRejected)
+        assertFalse(rejectedStudent.isApproved)
+        assertFalse(rejectedStudent.isPendingApproval)
+
+        val admin = User(
+            fullName = "Campus Admin",
+            email = AppConstants.DEFAULT_ADMIN_EMAIL,
+            role = AppConstants.ROLE_ADMIN,
+            approvalStatus = AppConstants.APPROVAL_PENDING
+        )
+        assertTrue("Admins are always considered approved", admin.isApproved)
+        assertFalse(admin.isPendingApproval)
+        assertFalse(admin.isRejected)
+        assertEquals("Campus Admin", admin.getDisplayFullName())
+    }
 }

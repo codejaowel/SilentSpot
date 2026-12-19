@@ -11,6 +11,7 @@ object AppConstants {
     // Fields
     const val FIELD_EMAIL = "email"
     const val FIELD_PASSWORD = "password"
+    const val FIELD_APPROVAL_STATUS = "approvalStatus"
 
     const val FIELD_NAME = "name"
     const val FIELD_LOCATION = "location"
@@ -48,6 +49,12 @@ object AppConstants {
 
     const val ROLE_STUDENT = "student"
     const val ROLE_ADMIN = "admin"
+    const val APPROVAL_PENDING = "PENDING"
+    const val APPROVAL_APPROVED = "APPROVED"
+    const val APPROVAL_REJECTED = "REJECTED"
+    const val DEFAULT_ADMIN_DOC_ID = "admin_default"
+    const val DEFAULT_ADMIN_EMAIL = "admin@silentspot.edu"
+    const val DEFAULT_ADMIN_PASSWORD = "Password123"
     const val PREFS_SESSION_NAME = "silentspot_user_session"
 
     const val EXTRA_STUDY_SPACE = "extra_study_space"

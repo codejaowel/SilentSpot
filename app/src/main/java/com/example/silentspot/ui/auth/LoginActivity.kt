@@ -22,6 +22,8 @@ class LoginActivity : AppCompatActivity() {
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        AuthRepository.ensureDefaultAdminAccountInFirestore()
+
         binding.btnLogin.setOnClickListener { validateAndSignInUser() }
 
         binding.etLoginPassword.setOnEditorActionListener { _, actionId, _ ->

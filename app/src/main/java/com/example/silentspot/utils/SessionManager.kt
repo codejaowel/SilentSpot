@@ -19,6 +19,7 @@ class SessionManager(context: Context) {
             .putString(KEY_FULL_NAME, user.fullName)
             .putString(KEY_EMAIL, user.email)
             .putString(KEY_ROLE, user.role)
+            .putString(KEY_APPROVAL_STATUS, user.approvalStatus)
             .putBoolean(KEY_IS_LOGGED_IN, true)
             .apply()
     }
@@ -32,7 +33,8 @@ class SessionManager(context: Context) {
             lastName = readStringFromPrefs(KEY_LAST_NAME),
             fullName = readStringFromPrefs(KEY_FULL_NAME),
             email = readStringFromPrefs(KEY_EMAIL),
-            role = readStringFromPrefs(KEY_ROLE).ifEmpty { AppConstants.ROLE_STUDENT }
+            role = readStringFromPrefs(KEY_ROLE).ifEmpty { AppConstants.ROLE_STUDENT },
+            approvalStatus = readStringFromPrefs(KEY_APPROVAL_STATUS).ifEmpty { AppConstants.APPROVAL_APPROVED }
         )
     }
 
@@ -55,6 +57,7 @@ class SessionManager(context: Context) {
         const val KEY_FULL_NAME = "full_name"
         const val KEY_EMAIL = "email"
         const val KEY_ROLE = "role"
+        const val KEY_APPROVAL_STATUS = "approval_status"
         const val KEY_IS_LOGGED_IN = "is_logged_in"
     }
 }
